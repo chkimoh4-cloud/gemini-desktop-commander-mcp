@@ -1,0 +1,148 @@
+# 人間向け手順書 — 自分の手で全部やる場合の全ワークフロー
+
+このリポジトリの構成（Gemini に Desktop Commander を MCP 接続する）を、AI エージェントに頼らず**人間が最初から最後まで自分の手で導入する**ための手順書です。AI に任せる場合は [FOR_AI.md](FOR_AI.md) を渡してください。
+
+所要時間の目安は30〜45分です。詰まったら README の「トラブルシューティング」も見てください。
+
+## 全体像
+
+やることは5段階です。
+
+1. Tailscale を入れて、PC の公開ホスト名を用意する
+2. Desktop Commander と認証プロキシを PC 上で起動する
+3. Tailscale Funnel でプロキシだけを公開する
+4. 疎通テストで全フローが通ることを確認する
+5. Gemini にカスタムアプリとして登録し、承認を通す
+
+前提: Linux マシン（systemd のユーザーセッションが使えること）、Node.js（npx）、Python 3、Google アカウント（Gemini）、Tailscale アカウント。
+
+## 1. Tailscale の導入
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up   # 表示される URL をブラウザで開いてログイン
+```
+
+ログインできたら、公開ホスト名を確認します:
+
+```bash
+tailscale status
+```
+
+ホスト名は `<マシン名>.<tailnet名>.ts.net` という形です。あとで何度も使うので控えておいてください。
+
+## 2. Desktop Commander（ブリッジ）の起動
+
+このリポジトリのファイルを配置します:
+
+```bash
+mkdir -p ~/services/mcp-auth-proxy
+cp proxy/server.py ~/services/mcp-auth-proxy/
+cp systemd/*.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now desktop-commander-bridge.service
+```
+
+ブリッジのユニットには `--host 127.0.0.1` が入っています。**この指定を外すと Desktop Commander が認証なしで直接公開されてしまいます。**絶対に外さないでください。
+
+## 3. 認証プロキシの起動
+
+`~/.config/systemd/user/mcp-auth-proxy.service` の `MCP_PUBLIC_HOST` を、手順1の公開ホスト名（スキームなし）に書き換えます:
+
+```
+Environment=MCP_PUBLIC_HOST=<マシン名>.<tailnet名>.ts.net
+```
+
+起動します:
+
+```bash
+systemctl --user enable --now mcp-auth-proxy.service
+curl -s http://127.0.0.1:8020/healthz   # "ok" と返れば起動しています
+```
+
+初回起動で `~/.config/mcp-auth-proxy/` に秘密ファイルが自動生成されます（すべて権限 0600）:
+
+| ファイル | 役割 |
+|---|---|
+| `owner_code` | 承認ページで入力するパスワード。**中身を自分の覚えられるパスワードに書き換えてください**（再起動不要、その場で反映されます） |
+| `master_bearer` | スクリプトや curl から直接 /mcp を叩くための長期トークン |
+| `cookie_secret` | 承認ログイン Cookie の署名鍵（触らない） |
+| `store.json` | クライアント登録とトークンの永続化（触らない） |
+
+## 4. Tailscale Funnel で公開する
+
+Gemini は Google 側のサーバーが接続してくるので、インターネットから届く公開 URL が必要です。
+
+```bash
+sudo tailscale funnel --bg 8020
+```
+
+- 初回は「Funnel が有効化されていない」という案内と管理画面の URL が表示されます。開いて有効化してから、同じコマンドを再実行してください（管理画面の DNS 設定で HTTPS 証明書が有効になっていることも必要です）
+- これで `https://<マシン名>.<tailnet名>.ts.net/`（ポート 443）がプロキシ（127.0.0.1:8020）に届くようになります。Funnel で使えるポートは 443 / 8443 / 10000 のみで、443 が無難です
+- このホスト名は MCP 用に占有してください（同じホスト名で別の Funnel / Serve を併用すると、ポートルートの設計と競合します）
+- 状態確認は `tailscale funnel status`、公開を止めるときは `sudo tailscale funnel reset`
+
+## 5. 疎通テスト
+
+公開できたら、外から見えることを確認します:
+
+```bash
+curl https://<マシン名>.<tailnet名>.ts.net/.well-known/oauth-protected-resource
+curl https://<マシン名>.<tailnet名>.ts.net/healthz
+```
+
+次に、全フロー（登録 → 承認 → トークン発行 → ツール呼び出し → リフレッシュ → Cookie 再承認）の自動テストを回します:
+
+```bash
+python3 proxy/flow_test.py http://127.0.0.1:8020
+```
+
+`ALL PASS` と出ればサーバー側は完成です。
+
+## 6. Gemini に登録する
+
+ここからはブラウザ操作です。
+
+1. Gemini（https://gemini.google.com）を開き、設定 →「パーソナル インテリジェンス」→「アプリ連携」を開く
+2. 「カスタムアプリを作成」を押し、MCP サーバー URL に `https://<マシン名>.<tailnet名>.ts.net/mcp` を入力して「次へ」
+3. リスク確認のチェックボックスにチェックして「接続」
+4. Google アカウントの連携同意画面で「同意して続行」
+5. **承認ページ**（自分のホスト名のページ、「MCP 接続の承認」）が開くので、`owner_code` に手順3で設定したパスワードを入力して「承認する」
+6. 「カスタムアプリの保存」ダイアログが出たら、わかりやすい名前（例: 自宅PC）を付けて保存
+
+これで接続完了です。連携ページにアプリが「接続済み」で表示され、操作（ツール）が25件前後見えるはずです。
+
+### 承認で詰まったら
+
+- **正しいはずのコードで `access_denied` になる**: パスワードマネージャの自動入力などで入力値が化けることがあります（実測あり）。欄を一度空にして、ゆっくり手入力し直してみてください。それでも駄目なら予備手段として `proxy/approve_latest.py` があります（サーバー上で承認を代行するスクリプト。使い方は FOR_AI.md の「承認の自動解決フロー」参照）
+- **保存ダイアログが出ず「接続中に問題が発生しました」になる**: 一度アプリを削除して、手順6を最初からやり直してください。再試行で直る場合があります
+
+## 7. ツール権限の設定
+
+アプリの詳細設定で、ツールごとに「呼び出しのたびに確認する」か「常に許可」かを選べます。
+
+- 既定（確認あり）: 安全ですが、使うたびに許可操作が要ります
+- 全て「常に許可」: 楽ですが、Desktop Commander は任意コマンド実行を含むフル操作ツールです。**自分の PC を Gemini から自由に操作させるのと同じ**だということを理解したうえで選んでください
+
+## 8. 動作確認
+
+Gemini で新しいチャットを開き、入力欄で `@` を打って自分のアプリを選んでから依頼します:
+
+```
+@自宅PC /home/<ユーザー名> ディレクトリの中身を一覧表示して
+```
+
+**メンションしないと Gemini はツールを認識しません**（仕様です。実測）。実際のディレクトリ名が返ってきたら成功です。
+
+## 9. 日常の保守
+
+- トークンの有効期限は30日で、クライアント側が自動更新するので、普段は意識不要です
+- PC やサービスを再起動しても Gemini の登録は消えません（`store.json` に永続化されています）
+- `owner_code` を変えたくなったら `~/.config/mcp-auth-proxy/owner_code` の中身を書き換えるだけです（再起動不要）
+- ログは `journalctl --user -u mcp-auth-proxy.service -f` で見られます
+
+## 10. やめるとき
+
+1. Gemini のアプリ連携からカスタムアプリを削除
+2. `sudo tailscale funnel reset` で公開を停止
+3. `systemctl --user disable --now mcp-auth-proxy.service desktop-commander-bridge.service` でサービスを停止

@@ -148,4 +148,5 @@ MIT
 
 ## 関連ドキュメント
 
+- [FOR_HUMANS.md](FOR_HUMANS.md) — 人間が自分の手で導入する場合の全ワークフロー（Tailscale 導入から Gemini 登録、保守、やめ方まで）
 - [CONNECT_MUSE.md](CONNECT_MUSE.md) — Muse（AIエージェント）自身を Tailscale で自分の PC につなぎ、SSH で操作できるようにする手順
