@@ -5,6 +5,8 @@
 
 # Gemini に Desktop Commander を MCP 接続する（OAuth を楽にするプロキシ付き）
 
+[![Cross-OS CI](https://github.com/kuraneko1/gemini-desktop-commander-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/kuraneko1/gemini-desktop-commander-mcp/actions/workflows/ci.yml)
+
 自宅マシンの [Desktop Commander](https://github.com/wonderwhy-er/DesktopCommanderMCP)（ファイル操作・ターミナル実行、全25ツール）を Google Gemini のカスタムアプリ（カスタム MCP）として接続するための構成と認証プロキシです。OAuth の切れやすさと再承認の手間を3つの工夫で解消します。
 
 - **アクセストークン30日**（既定）— クライアント側のリフレッシュが雑でも切れにくい
@@ -27,7 +29,7 @@ Desktop Commander / supergateway は `127.0.0.1` のみに bind し、ポート�
 
 ## クイックスタート
 
-前提: **Linux（実測済み）/ macOS・Windows（ベータ・実機未検証）**、Node.js **22.12+**（npx）、Python 3.9+、Tailscale アカウント。詳細・トラブルシューティングは [FOR_HUMANS.md](FOR_HUMANS.md) / [FOR_AI.md](FOR_AI.md) を参照してください。
+前提: **Linux / macOS / Windows（3OS とも CI 検証済み）**、Node.js **22.12+**（npx）、Python 3.9+、Tailscale アカウント。詳細・トラブルシューティングは [FOR_HUMANS.md](FOR_HUMANS.md) / [FOR_AI.md](FOR_AI.md) を参照してください。
 
 ```bash
 # 1. Tailscale 導入と公開ホスト名（<マシン名>.<tailnet名>.ts.net）確認
@@ -47,10 +49,10 @@ cp systemd/*.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now desktop-commander-bridge.service mcp-auth-proxy.service
 
-# [macOS (launchd / ベータ)]
+# [macOS (launchd)]
 ./launchd/install.sh <マシン名>.<tailnet名>.ts.net
 
-# [Windows (PowerShell / Task Scheduler / ベータ)]
+# [Windows (PowerShell / Task Scheduler)]
 powershell -ExecutionPolicy Bypass -File .\windows\install-tasks.ps1 -PublicHost <マシン名>.<tailnet名>.ts.net
 
 # owner_code の確認（自動生成のランダム文字列のまま推奨）

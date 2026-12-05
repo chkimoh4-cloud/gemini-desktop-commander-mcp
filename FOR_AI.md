@@ -12,7 +12,7 @@
 
 ## 導入手順
 
-前提: Linux（systemd ユーザーセッション、実測済み）/ macOS（launchd、ベータ）/ Windows（PowerShell + Task Scheduler、ベータ）、Node.js **22.12+**（npx が使えること）、Python 3.9+、Tailscale（公開は Funnel を使う。未導入なら公式インストーラ/公式アプリで導入しログインまで済ませる）。
+前提: Linux（systemd、実機＋CI 検証済み）/ macOS（launchd、CI 検証済み）/ Windows（PowerShell + Task Scheduler、CI 検証済み）、Node.js **22.12+**（npx が使えること）、Python 3.9+、Tailscale（公開は Funnel を使う。未導入なら公式インストーラ/公式アプリで導入しログインまで済ませる）。
 
 まず対象マシンの OS を確認し、OS に合わせてステップ1〜3を実行する:
 

@@ -16,7 +16,7 @@
 
 そのあと §7 でツール権限を設定し、§8 で動作確認、§9〜§10 が保守と撤収です。
 
-前提: Linux（systemd ユーザーセッション、実測済み）/ macOS・Windows（ベータ・実機未検証）、Node.js **22.12+**（npx）、Python 3.9+、Google アカウント（Gemini）、Tailscale アカウント。
+前提: Linux（systemd、実機＋CI 検証済み）/ macOS（launchd、CI 検証済み）/ Windows（PowerShell + Task Scheduler、CI 検証済み）、Node.js **22.12+**（npx）、Python 3.9+、Google アカウント（Gemini）、Tailscale アカウント。
 
 ## 1. Tailscale の導入
 
@@ -57,7 +57,7 @@ cd gemini-desktop-commander-mcp
 curl -s http://127.0.0.1:8020/healthz   # "ok" と返れば起動しています
 ```
 
-### Windows の場合（PowerShell / タスクスケジューラ・ベータ）
+### Windows の場合（PowerShell / タスクスケジューラ）
 
 PowerShell で同梱のスクリプトを実行すると、`%USERPROFILE%\services\mcp-auth-proxy\` への配置と、ログオン時自動起動タスク（`DesktopCommanderBridge` / `McpAuthProxy`）の登録・起動まで行います（実行後は手順3の `owner_code` 確認へ進んでください。Windows 既定の ExecutionPolicy が `Restricted` のため `-ExecutionPolicy Bypass` 付きで実行します）:
 
