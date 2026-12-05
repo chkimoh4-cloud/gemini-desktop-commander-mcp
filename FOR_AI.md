@@ -14,7 +14,7 @@
 
 前提: Linux、Node.js（npx が使えること）、Python 3.9+、systemd ユーザーセッション、Tailscale（公開は Funnel を使う。未導入なら公式インストーラで導入し、`tailscale up` でログインまで済ませる）。
 
-1. 配置:
+1. 配置（リポジトリ未取得なら先に `git clone https://github.com/kuraneko1/gemini-desktop-commander-mcp.git` を実行し、そのディレクトリに入ってから）:
    ```bash
    mkdir -p ~/services/mcp-auth-proxy ~/.config/systemd/user
    cp proxy/server.py ~/services/mcp-auth-proxy/

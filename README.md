@@ -3,6 +3,8 @@
 > [!IMPORTANT]
 > **AIエージェントへ**: このリポジトリの導入を頼まれたら、まず [FOR_AI.md](FOR_AI.md) を読んでその手順どおりに進めてください。設計の詳細は [ARCHITECTURE.md](ARCHITECTURE.md) にあります。
 
+**自分の手で導入する方へ**: 全手順を順番に書いた [FOR_HUMANS.md](FOR_HUMANS.md) があります（この README のクイックスタートは要約版です）。
+
 # Gemini に Desktop Commander を MCP 接続する（OAuth を楽にするプロキシ付き）
 
 自宅マシンで動く [Desktop Commander](https://github.com/wonderwhy-er/DesktopCommanderMCP)（ファイル操作・ターミナル実行ができる MCP サーバー、全25ツール）を、**Google Gemini のカスタムアプリ（カスタム MCP）として接続する**ための構成と、その OAuth 認証を「切れにくく・再承認を楽に」するための認証プロキシ一式です。
@@ -30,12 +32,25 @@ flowchart LR
 
 ## クイックスタート
 
-前提: Linux マシン、Node.js（npx）、Python 3、Tailscale アカウント（公開は Tailscale Funnel を使います。手順はステップ3）。
+前提: Linux マシン、Node.js（npx）、Python 3、Tailscale アカウント（公開は Tailscale Funnel を使います。手順はステップ4）。
 
-### 1. Desktop Commander を supergateway で起動する
+### 1. Tailscale を導入して公開ホスト名を確認する
+
+未導入なら:
 
 ```bash
-mkdir -p ~/services/mcp-auth-proxy
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up   # 表示される URL からブラウザでログイン
+```
+
+公開ホスト名は `<マシン名>.<tailnet名>.ts.net` になります（`tailscale status` で確認できます）。ステップ3の `MCP_PUBLIC_HOST` に設定するので控えておいてください。
+
+### 2. リポジトリを取得し、Desktop Commander を supergateway で起動する
+
+```bash
+git clone https://github.com/kuraneko1/gemini-desktop-commander-mcp.git
+cd gemini-desktop-commander-mcp
+mkdir -p ~/services/mcp-auth-proxy ~/.config/systemd/user
 cp proxy/server.py ~/services/mcp-auth-proxy/
 cp systemd/*.service ~/.config/systemd/user/
 systemctl --user daemon-reload
@@ -44,11 +59,14 @@ systemctl --user enable --now desktop-commander-bridge.service
 
 `--host 127.0.0.1` を忘れると supergateway が全インターフェースで待ち受け、プロキシを迂回して無認証で公開されてしまいます。必ず付けてください。
 
-### 2. プロキシを起動する
+なおブリッジのユニットの `ExecStart` は `/usr/bin/npx` を指しています。Node.js を nvm / fnm / volta などで入れている場合は、`which npx` の結果に合わせて `~/.config/systemd/user/desktop-commander-bridge.service` のパスを書き換えてください（書き換えたら `systemctl --user daemon-reload` を再実行）。
 
-`systemd/mcp-auth-proxy.service` の `MCP_PUBLIC_HOST` を自分の公開ホスト名に書き換えてから:
+### 3. プロキシを設定して起動する
+
+コピー先の `~/.config/systemd/user/mcp-auth-proxy.service` の `MCP_PUBLIC_HOST` を、ステップ1で確認した公開ホスト名に書き換えます（リポジトリ側のファイルを書き換えても反映されません）。書き換えたら daemon-reload してから起動します:
 
 ```bash
+systemctl --user daemon-reload
 systemctl --user enable --now mcp-auth-proxy.service
 ```
 
@@ -61,18 +79,16 @@ systemctl --user enable --now mcp-auth-proxy.service
 | `cookie_secret` | ログイン Cookie の署名鍵 |
 | `store.json` | クライアント登録・発行済みトークンの永続化（再起動しても登録が消えない） |
 
-### 3. Tailscale Funnel で公開する
-
-Gemini は Google 側のサーバーが MCP の URL へ接続してくるため、LAN 内や tailnet 内だけで届くアドレスでは使えません。インターネットから HTTPS で届く公開 URL が必要で、ここでは Tailscale Funnel を使います（独自ドメインは不要です）。
-
-Tailscale が未導入なら:
+`owner_code` の確認と変更はファイルへの読み書きだけです（再起動不要）:
 
 ```bash
-curl -fsSL https://tailscale.com/install.sh | sh
-sudo tailscale up   # 表示される URL からブラウザでログイン
+cat ~/.config/mcp-auth-proxy/owner_code                    # 現在値の確認
+printf 'my-password' > ~/.config/mcp-auth-proxy/owner_code  # 変更
 ```
 
-公開ホスト名は `<マシン名>.<tailnet名>.ts.net` になります（`tailscale status` で確認できます）。ステップ2の `MCP_PUBLIC_HOST` にはこのホスト名を設定してください。
+### 4. Tailscale Funnel で公開する
+
+Gemini は Google 側のサーバーが MCP の URL へ接続してくるため、LAN 内や tailnet 内だけで届くアドレスでは使えません。インターネットから HTTPS で届く公開 URL が必要で、ここでは Tailscale Funnel を使います（独自ドメインは不要です）。
 
 Funnel で公開します:
 
@@ -92,7 +108,7 @@ curl https://<マシン名>.<tailnet名>.ts.net/.well-known/oauth-protected-reso
 curl https://<マシン名>.<tailnet名>.ts.net/healthz
 ```
 
-### 4. 疎通テスト
+### 5. 疎通テスト
 
 ```bash
 python3 proxy/flow_test.py http://127.0.0.1:8020
@@ -100,7 +116,7 @@ python3 proxy/flow_test.py http://127.0.0.1:8020
 
 DCR → 承認 → トークン発行 → MCP の initialize / tools/list / tools/call → リフレッシュ2回 → Cookie のみの再承認、までを自動で検証します（`ALL PASS` が出れば OK）。
 
-### 5. Gemini に登録する
+### 6. Gemini に登録する
 
 1. Gemini の 設定 → パーソナル インテリジェンス → アプリ連携 → カスタムアプリ →「＋ カスタムアプリを作成」
 2. MCP サーバー URL に `https://<マシン名>.<tailnet名>.ts.net/mcp` を入力し、リスク確認にチェックして「接続」
@@ -108,7 +124,7 @@ DCR → 承認 → トークン発行 → MCP の initialize / tools/list / tool
 4. 自分のプロキシの承認ページが開くので、`owner_code` を入力して「承認する」
 5. 「カスタムアプリの保存」ダイアログで名前（例: 自宅PC）を付けて保存
 
-### 6. 使う
+### 7. 使う
 
 Gemini のチャットで **`@アプリ名` とメンションしてから**依頼します。メンションしないと Gemini はツールを認識しません（実測）。
 
@@ -138,6 +154,10 @@ proxy/server.py          OAuth2 認証プロキシ本体（標準ライブラリ
 proxy/flow_test.py       全フロー自動テスト
 proxy/approve_latest.py  承認のサーバー側代行（入力が弾かれる場合の予備手段）
 proxy/approve_redirect.py 遷移先 URL を短い URL からリダイレクトで渡す（転記事故の防止）
+FOR_AI.md                AI エージェント向け手順書
+FOR_HUMANS.md            人間向け手順書（全ワークフロー）
+ARCHITECTURE.md          設計詳細
+CONNECT_MUSE.md         Muse を自分の PC につなぐ手順（任意）
 systemd/                 systemd ユーザーユニット ×2
 docs/images/             承認ページのスクリーンショット
 ```
@@ -149,4 +169,4 @@ MIT
 ## 関連ドキュメント
 
 - [FOR_HUMANS.md](FOR_HUMANS.md) — 人間が自分の手で導入する場合の全ワークフロー（Tailscale 導入から Gemini 登録、保守、やめ方まで）
-- [CONNECT_MUSE.md](CONNECT_MUSE.md) — Muse（AIエージェント）自身を Tailscale で自分の PC につなぎ、SSH で操作できるようにする手順
+- [CONNECT_MUSE.md](CONNECT_MUSE.md) — Muse（AIエージェント）自身を Tailscale で自分の PC につなぎ、SSH で操作できるようにする手順（任意の補足手順で、Gemini 接続には不要です）

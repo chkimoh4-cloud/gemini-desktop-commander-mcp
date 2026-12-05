@@ -6,13 +6,15 @@
 
 ## 全体像
 
-やることは5段階です。
+導入の流れは大きく5段階です（この手順書の §1〜§6 に対応します）。
 
 1. Tailscale を入れて、PC の公開ホスト名を用意する
 2. Desktop Commander と認証プロキシを PC 上で起動する
 3. Tailscale Funnel でプロキシだけを公開する
 4. 疎通テストで全フローが通ることを確認する
 5. Gemini にカスタムアプリとして登録し、承認を通す
+
+そのあと §7 でツール権限を設定し、§8 で動作確認、§9〜§10 が保守と撤収です。
 
 前提: Linux マシン（systemd のユーザーセッションが使えること）、Node.js（npx）、Python 3、Google アカウント（Gemini）、Tailscale アカウント。
 
@@ -36,7 +38,9 @@ tailscale status
 このリポジトリのファイルを配置します:
 
 ```bash
-mkdir -p ~/services/mcp-auth-proxy
+git clone https://github.com/kuraneko1/gemini-desktop-commander-mcp.git
+cd gemini-desktop-commander-mcp
+mkdir -p ~/services/mcp-auth-proxy ~/.config/systemd/user
 cp proxy/server.py ~/services/mcp-auth-proxy/
 cp systemd/*.service ~/.config/systemd/user/
 systemctl --user daemon-reload
@@ -44,6 +48,8 @@ systemctl --user enable --now desktop-commander-bridge.service
 ```
 
 ブリッジのユニットには `--host 127.0.0.1` が入っています。**この指定を外すと Desktop Commander が認証なしで直接公開されてしまいます。**絶対に外さないでください。
+
+補足: ユニットの `ExecStart` は `/usr/bin/npx` を指しています。nvm などで Node.js を入れている場合は `which npx` の結果に合わせて書き換えてください（書き換えたら `systemctl --user daemon-reload` を再実行）。また、SSH ログアウト後もサービスを動かし続けたい場合は `loginctl enable-linger $USER` を一度実行しておいてください。
 
 ## 3. 認証プロキシの起動
 
@@ -53,9 +59,10 @@ systemctl --user enable --now desktop-commander-bridge.service
 Environment=MCP_PUBLIC_HOST=<マシン名>.<tailnet名>.ts.net
 ```
 
-起動します:
+書き換えたら、反映のために daemon-reload してから起動します:
 
 ```bash
+systemctl --user daemon-reload
 systemctl --user enable --now mcp-auth-proxy.service
 curl -s http://127.0.0.1:8020/healthz   # "ok" と返れば起動しています
 ```
@@ -68,6 +75,13 @@ curl -s http://127.0.0.1:8020/healthz   # "ok" と返れば起動しています
 | `master_bearer` | スクリプトや curl から直接 /mcp を叩くための長期トークン |
 | `cookie_secret` | 承認ログイン Cookie の署名鍵（触らない） |
 | `store.json` | クライアント登録とトークンの永続化（触らない） |
+
+`owner_code` の確認と変更のコマンド例:
+
+```bash
+cat ~/.config/mcp-auth-proxy/owner_code                    # 現在値の確認
+printf 'my-password' > ~/.config/mcp-auth-proxy/owner_code  # 変更
+```
 
 ## 4. Tailscale Funnel で公開する
 
