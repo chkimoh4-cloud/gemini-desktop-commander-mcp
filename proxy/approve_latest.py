@@ -33,6 +33,16 @@ else:
     out = subprocess.run(
         ["journalctl", "--user", "-u", UNIT, "--no-pager", "-n", "400"],
         capture_output=True, text=True).stdout
+# Gemini's real redirect hosts (exact match only: a wildcard over
+# *.googleusercontent.com would also match unrelated user-content
+# subdomains, which must not be auto-approved).
+_GOOGLE_REDIRECT_HOSTS = {
+    "oauth-redirect.googleusercontent.com",
+    "oauth-redirect-sandbox.googleusercontent.com",
+    "oauth-redirect-test.googleusercontent.com",
+}
+
+
 def _is_google_redirect(query_str):
     params = dict(urllib.parse.parse_qsl(query_str))
     ru = params.get("redirect_uri", "")
@@ -41,9 +51,7 @@ def _is_google_redirect(query_str):
     except ValueError:
         return False
     host = (u.hostname or "").lower()
-    return u.scheme == "https" and (
-        host == "googleusercontent.com" or host.endswith(".googleusercontent.com")
-    )
+    return u.scheme == "https" and host in _GOOGLE_REDIRECT_HOSTS
 
 
 matches = re.findall(r"GET /oauth/authorize\?(\S+) HTTP", out)

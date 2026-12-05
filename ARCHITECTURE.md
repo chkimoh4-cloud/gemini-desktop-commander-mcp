@@ -39,7 +39,7 @@ Gemini に限らず RFC 9728 準拠のクライアントは、MCP サーバー�
 
 - 承認成功時に `mcp_owner=<exp>.<HMAC-SHA256(exp)>` を Set-Cookie（HttpOnly / Secure / SameSite=Lax / Path=/oauth）
 - 署名鍵は `cookie_secret`（設定ディレクトリ内、0600）。`owner_code` そのものは Cookie に入れない
-- フォーム表示時と送信時の両方で検証し、有効かつ **`redirect_uri` のホストが信頼リスト（`MCP_TRUSTED_REDIRECT_HOSTS`、既定 `gemini.google.com`、完全一致）にある場合のみ**、入力欄を出さず「ログイン済みです。ボタンを押すだけで承認できます。」と表示する。信頼リスト外のホストは Cookie があっても毎回 `owner_code` 必須で、画面に警告を出す（DCR は誰でもできるため、攻撃者が登録したクライアントをワンクリックで承認させないため）
+- フォーム表示時と送信時の両方で検証し、有効かつ **`redirect_uri` のホストが信頼リスト（`MCP_TRUSTED_REDIRECT_HOSTS`、既定 `oauth-redirect.googleusercontent.com,gemini.google.com`、完全一致）にある場合のみ**、入力欄を出さず「ログイン済みです。ボタンを押すだけで承認できます。」と表示する。信頼リスト外のホストは Cookie があっても毎回 `owner_code` 必須で、画面に警告を出す（DCR は誰でもできるため、攻撃者が登録したクライアントをワンクリックで承認させないため）
 
 ## 永続化
 

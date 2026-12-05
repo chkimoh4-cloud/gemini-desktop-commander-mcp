@@ -21,9 +21,15 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8020"
 CONF = os.path.expanduser(os.environ.get("MCP_PROXY_CONF", "~/.config/mcp-auth-proxy"))
 REDIRECT = "https://example.com/callback"  # NOT trusted: owner_code always required
 # Trusted redirect host (one-click allowed). Must match the server's
-# MCP_TRUSTED_REDIRECT_HOSTS (first entry; default gemini.google.com).
-_TRUSTED_HOST = (os.environ.get("MCP_TRUSTED_REDIRECT_HOSTS") or "gemini.google.com"
+# MCP_TRUSTED_REDIRECT_HOSTS (first entry; default
+# oauth-redirect.googleusercontent.com).
+_TRUSTED_HOST = (os.environ.get("MCP_TRUSTED_REDIRECT_HOSTS")
+                 or "oauth-redirect.googleusercontent.com,gemini.google.com"
                  ).split(",")[0].strip()
+# A *.googleusercontent.com subdomain that is NOT in the trusted list:
+# the trusted-host check is an exact match, so this must behave as
+# untrusted even though it shares the parent domain.
+SUBDOMAIN_REDIRECT = "https://unrelated.googleusercontent.com/callback"
 TRUSTED_REDIRECT = f"https://{_TRUSTED_HOST}/callback"
 
 
@@ -83,7 +89,7 @@ def main():
 
     # 1) DCR
     st, _, body = req("POST", BASE + "/oauth/register",
-                      data=json.dumps({"redirect_uris": [REDIRECT, TRUSTED_REDIRECT],
+                      data=json.dumps({"redirect_uris": [REDIRECT, TRUSTED_REDIRECT, SUBDOMAIN_REDIRECT],
                                        "client_name": "flow-test"}).encode(),
                       headers={"Content-Type": "application/json"}, raw=True)
     assert st == 201, f"DCR failed {st}: {body}"
@@ -215,6 +221,28 @@ def main():
     assert st == 302, f"owner_code approval of untrusted redirect failed ({st})"
     print("10. untrusted redirect needs owner_code even with cookie")
 
+    # 7b) A non-listed *.googleusercontent.com subdomain is UNTRUSTED too:
+    #     the trusted check is exact-match, not a domain suffix match.
+    q_sub = urllib.parse.urlencode({
+        "response_type": "code", "client_id": cid,
+        "redirect_uri": SUBDOMAIN_REDIRECT, "state": "xyz",
+        "code_challenge": chal, "code_challenge_method": "S256",
+        "scope": "mcp:read mcp:write"})
+    st, _, body = req("GET", BASE + "/oauth/authorize?" + q_sub, headers=cookie_hdr)
+    assert st == 200 and "\u30ed\u30b0\u30a4\u30f3\u6e08\u307f\u3067\u3059" not in body \
+        and 'name="owner_code"' in body, \
+        "unlisted googleusercontent subdomain offered one-click approval"
+    m = re.search(r'name="csrf_token"\s+value="([^"]+)"', body)
+    sub_form = {"client_id": cid, "redirect_uri": SUBDOMAIN_REDIRECT, "state": "xyz",
+                "scope": "mcp:read mcp:write", "code_challenge": chal,
+                "code_challenge_method": "S256"}
+    m_val = m.group(1) if m else ""
+    st, _, _ = req("POST", BASE + "/oauth/authorize",
+                   data=dict(sub_form, csrf_token=m_val),
+                   headers=cookie_hdr)
+    assert st == 403, f"cookie+csrf approved a subdomain redirect ({st})"
+    print("11. unlisted *.googleusercontent.com subdomain needs owner_code")
+
     # 8) Non-ASCII secrets must be rejected cleanly (not crash the handler).
     st, _, _ = req("POST", BASE + "/oauth/authorize",
                    data=dict(ut_form, owner_code="\u00e9"))
@@ -222,7 +250,7 @@ def main():
     st, _, _ = req("POST", BASE + "/mcp", data=b"{}", raw=True,
                    headers={"Authorization": "Bearer \u00e9"})
     assert st == 401, f"non-ASCII bearer -> {st} (expected 401)"
-    print("11. non-ASCII owner_code / bearer rejected cleanly")
+    print("12. non-ASCII owner_code / bearer rejected cleanly")
 
     print("ALL PASS")
 

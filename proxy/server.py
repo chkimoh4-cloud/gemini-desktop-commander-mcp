@@ -31,7 +31,7 @@ Usability defaults (tuned so MCP clients such as Gemini stay connected):
   * After one successful owner_code approval the browser gets a signed
     30-day login cookie (MCP_OWNER_COOKIE_TTL); later approvals are a single
     click, but ONLY for clients whose redirect_uri host is in
-    MCP_TRUSTED_REDIRECT_HOSTS (default: gemini.google.com). Any other
+    MCP_TRUSTED_REDIRECT_HOSTS (default: oauth-redirect.googleusercontent.com,gemini.google.com). Any other
     redirect target always needs owner_code (client registration is open).
 Stdlib only. No third-party dependencies.
 """
@@ -78,7 +78,7 @@ CSRF_TTL = 900             # 15 minutes
 # get a one-click approval from a logged-in owner).
 TRUSTED_REDIRECT_HOSTS = {
     h.strip().lower() for h in os.environ.get(
-        "MCP_TRUSTED_REDIRECT_HOSTS", "gemini.google.com").split(",") if h.strip()}
+        "MCP_TRUSTED_REDIRECT_HOSTS", "oauth-redirect.googleusercontent.com,gemini.google.com").split(",") if h.strip()}
 OWNER_COOKIE_NAME = "mcp_owner"
 OWNER_COOKIE_TTL = int(os.environ.get("MCP_OWNER_COOKIE_TTL", str(30 * 86400)))
 
