@@ -7,11 +7,7 @@
 
 [![Cross-OS CI](https://github.com/kuraneko1/gemini-desktop-commander-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/kuraneko1/gemini-desktop-commander-mcp/actions/workflows/ci.yml)
 
-自宅マシンの [Desktop Commander](https://github.com/wonderwhy-er/DesktopCommanderMCP)（ファイル操作・ターミナル実行、全25ツール）を Google Gemini のカスタムアプリ（カスタム MCP）として接続する構成です。Gemini 接続に必須の OAuth 2.0 認証を単一 Python ファイルの認証プロキシで丸ごと代行し、トークン切れ・再ログインの手間を3つの工夫でなくします。
-
-- **アクセストークン30日**（既定）— クライアント側のリフレッシュが雑でも切れにくい
-- **リフレッシュトークン無期限・非ローテーション**（既定）— 同じトークンで何度でも更新でき、更新失敗で接続が死なない
-- **初回のみコード入力、2回目以降はワンクリック承認** — 署名付きログイン Cookie（30日）によりボタンだけで再承認
+自宅マシンの [Desktop Commander](https://github.com/wonderwhy-er/DesktopCommanderMCP)（ファイル操作・ターミナル実行、全25ツール）を Google Gemini のカスタムアプリ（カスタム MCP）として接続する構成です。Gemini 接続に必須の OAuth 2.0 認証を単一 Python ファイルの認証プロキシで丸ごと代行するため、一度つなげば長期間そのまま使え、2回目以降の承認もボタンを押すだけで済みます（仕組みの詳細は [ARCHITECTURE.md](ARCHITECTURE.md)）。
 
 ![承認ページ（初回）](docs/images/approve-page.png)
 ![承認ページ（2回目以降はワンクリック）](docs/images/approve-page-oneclick.png)
