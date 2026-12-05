@@ -80,6 +80,10 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
+          # Pre-warm npx cache so first MCP initialize does not hit 120s timeout during npm download on Windows CI
+          cmd.exe /c "npx -y supergateway --version" | Out-Null
+          cmd.exe /c "npx -y @wonderwhy-er/desktop-commander --version" | Out-Null
+
           $ServiceDir = Join-Path $HOME "services\mcp-auth-proxy"
           $ConfDir = Join-Path $HOME ".config\mcp-auth-proxy"
           New-Item -ItemType Directory -Force -Path $ServiceDir, $ConfDir | Out-Null
