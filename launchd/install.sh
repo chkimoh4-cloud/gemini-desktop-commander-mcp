@@ -22,7 +22,7 @@ if [ -z "$PYTHON_BIN" ]; then
 fi
 
 NODE_DIR="$(dirname "$NPX_BIN")"
-LAUNCH_PATH="${NODE_DIR}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+LAUNCH_PATH="${NODE_DIR}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 SERVICE_DIR="$HOME/services/mcp-auth-proxy"
 CONF_DIR="$HOME/.config/mcp-auth-proxy"
 LOG_DIR="$HOME/Library/Logs"

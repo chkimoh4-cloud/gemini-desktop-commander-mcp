@@ -20,7 +20,7 @@
 | :--- | :--- |
 | **Cookie 窃取・改ざん** | `mcp_owner` Cookie は HMAC-SHA256 署名付き、`HttpOnly; Secure; SameSite=Lax; Path=/oauth`（`owner_code` 本体は Cookie に含めない） |
 | **ワンクリック承認の CSRF** | Cookie のみでの `POST /oauth/authorize` には、`mcp_owner` Cookie の SHA-256・`client_id`・`redirect_uri` に紐付く署名付き短命 CSRF トークン（15分有効）を必須化。未認証 GET で取得したトークンの流用を拒否 |
-| **クリックジャッキング・XSS** | `Content-Security-Policy`（`default-src 'none'; ... frame-ancestors 'none'`）、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、全出力の HTML エスケープ |
+| **クリックジャッキング・XSS** | `Content-Security-Policy`（`default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <redirect_uri オリジン>; base-uri 'none'; frame-ancestors 'none'`）、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、全出力の HTML エスケープ |
 | **承認画面のフィッシング** | 承認画面に `client_name`（未検証と明記）/ `client_id` に加えて **リダイレクト先ホストを大きく表示**。`/oauth/authorize` は CORS 許可対象から除外 |
 | **攻撃者が登録したクライアントのワンクリック承認** | DCR は誰でも実行できるため、ログイン Cookie だけでの承認（ワンクリック）は `redirect_uri` のホストが `MCP_TRUSTED_REDIRECT_HOSTS`（既定 `oauth-redirect.googleusercontent.com,gemini.google.com`、完全一致）にある場合のみ。それ以外は Cookie があっても毎回 `owner_code` 必須で、警告を表示 |
 | **非ASCII文字による認証処理のクラッシュ** | 秘密値の比較は UTF-8 の bytes に変換して `hmac.compare_digest`（`_ct_eq`）。非ASCIIの `owner_code` も使え、非ASCIIのトークン等を送られても 401/403 で拒否 |
@@ -29,7 +29,7 @@
 
 | 脅威・対象 | 実装されている防御 |
 | :--- | :--- |
-| **`owner_code` 総当たり** | 失敗回数制限（既定5分間に5回失敗で `429` + `Retry-After`、単調クロック `time.monotonic()` 使用）。ログイン済み `mcp_owner` Cookie 検証を先に評価するため、外部からの失敗連打でオーナーが締め出されない |
+| **`owner_code` 総当たり** | 失敗回数制限（既定5分間に5回失敗で `429` + `Retry-After`、単調クロック `time.monotonic()` 使用）。信頼リスト内ホストへのログイン済み `mcp_owner` Cookie ワンクリック承認は先に評価するため、外部からの失敗連打でオーナーが締め出されない |
 | **DCR 枠枯渇・ストレージ肥大** | `POST /oauth/register` に時間窓レート制限（既定1時間30件）と保存クライアント上限（既定200件、超過時はトークン未使用の古いクライアントから自動整理） |
 | **未認証 `/mcp` の I/O DoS** | `_check_mcp_auth` は期限切れ削除が発生した時だけ `store.json` を書き戻す（通常・失敗リクエストでのディスク書き込みなし） |
 | **HTTP Smuggling / OOM / 情報漏洩** | `Transfer-Encoding` と `Content-Length` の同時指定・複数 CL を `400`/`413` 拒否。チャンクサイズは厳格な16進正規表現（負数 OOM 防止）、ボディ上限 4MB・チャンク数/トレーラー行数上限・ソケットタイムアウト（既定30秒）を設定。上流への `Cookie` 非転送、`502` 応答での内部エラー詳細非露出、ログ内の `bearer` / `code=` / `secret` マスク |

@@ -20,17 +20,24 @@ verify). This helper avoids transcription entirely:
 Usage: approve_redirect.py [location_file] [port] [ttl_seconds]
 """
 import hmac
+import os
 import secrets
 import sys
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-LOC_FILE = sys.argv[1] if len(sys.argv) > 1 else "/tmp/loc.txt"
+LOC_FILE = os.path.expanduser(
+    sys.argv[1] if len(sys.argv) > 1 else "~/.config/mcp-auth-proxy/loc.txt"
+)
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 18799
 TTL = int(sys.argv[3]) if len(sys.argv) > 3 else 180
 
 with open(LOC_FILE, "r", encoding="utf-8") as f:
     location = f.read().strip()
+
+if not location or "\r" in location or "\n" in location or urllib.parse.urlsplit(location).scheme != "https":
+    raise SystemExit("invalid redirect location in " + LOC_FILE)
 
 token = "go-" + secrets.token_urlsafe(24)
 served = threading.Event()

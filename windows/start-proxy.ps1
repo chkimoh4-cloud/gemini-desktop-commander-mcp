@@ -12,6 +12,7 @@ if (-not $env:MCP_PUBLIC_HOST) {
 }
 
 $env:PYTHONUNBUFFERED = "1"
+$env:PYTHONUTF8 = "1"
 $env:MCP_PROXY_CONF = $ConfDir
 if (-not $env:MCP_PROXY_PORT) { $env:MCP_PROXY_PORT = "8020" }
 if (-not $env:MCP_UPSTREAM_PORT) { $env:MCP_UPSTREAM_PORT = "8010" }

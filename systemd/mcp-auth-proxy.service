@@ -1,7 +1,7 @@
 [Unit]
 Description=OAuth2 auth proxy in front of Desktop Commander MCP
 After=network.target desktop-commander-bridge.service
-BindsTo=desktop-commander-bridge.service
+Wants=desktop-commander-bridge.service
 
 [Service]
 Type=simple

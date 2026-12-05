@@ -101,6 +101,8 @@ def _ct_eq(a, b):
     """Constant-time equality for str/bytes. hmac.compare_digest() raises
     TypeError on non-ASCII str, which would crash the handler (and make a
     non-ASCII owner_code unusable), so compare UTF-8 bytes instead."""
+    if not isinstance(a, (str, bytes)) or not isinstance(b, (str, bytes)):
+        return False
     if isinstance(a, str):
         a = a.encode("utf-8", "surrogatepass")
     if isinstance(b, str):
@@ -389,8 +391,8 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(CLIENT_SOCKET_TIMEOUT)
 
     def log_message(self, format, *args):
-        # Never log Authorization headers / tokens.
-        msg = " ".join(str(a) for a in args)
+        # Never log Authorization headers / tokens or raw newlines.
+        msg = " ".join(str(a) for a in args).replace("\r", "\\r").replace("\n", "\\n")
         low = msg.lower()
         if "bearer" in low or "code=" in low or "secret" in low:
             msg = "[redacted]"

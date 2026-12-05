@@ -16,7 +16,7 @@
 
 そのあと §7 でツール権限を設定し、§8 で動作確認、§9〜§10 が保守と撤収です。
 
-前提: Linux（systemd、実機＋CI 検証済み）/ macOS（launchd、CI 検証済み）/ Windows（PowerShell + Task Scheduler、CI 検証済み）、Node.js **22.12+**（npx）、Python 3.9+、Google アカウント（Gemini）、Tailscale アカウント。
+前提: Linux（systemd、実機＋CI 検証済み）/ macOS（E2E は CI 検証済み・launchd は構文チェック済み）/ Windows（PowerShell + Task Scheduler、CI 検証済み）、Node.js **22.12+**（npx）、Python 3.9+、Google アカウント（Gemini）、Tailscale アカウント。
 
 ## 1. Tailscale の導入
 
@@ -135,7 +135,7 @@ sudo tailscale funnel --bg 8020
 # 前面プロキシ（nginx）の server ブロックに足す
 location /.well-known/ { proxy_pass http://127.0.0.1:8020; proxy_set_header Host $host; }
 location /oauth/       { proxy_pass http://127.0.0.1:8020; proxy_set_header Host $host; }
-location /mcp          { proxy_pass http://127.0.0.1:8020; proxy_set_header Host $host; proxy_http_version 1.1; }
+location /mcp          { proxy_pass http://127.0.0.1:8020; proxy_set_header Host $host; proxy_http_version 1.1; proxy_buffering off; }
 ```
 
 条件:
@@ -225,4 +225,4 @@ Gemini で新しいチャットを開き、入力欄で `@` を打って自分�
 3. 常駐サービスを停止・削除:
    - Linux: `systemctl --user disable --now mcp-auth-proxy.service desktop-commander-bridge.service`
    - macOS: `./launchd/uninstall.sh`
-   - Windows (PowerShell): `.\windows\uninstall-tasks.ps1`
+   - Windows (PowerShell): `powershell -ExecutionPolicy Bypass -File .\windows\uninstall-tasks.ps1`
