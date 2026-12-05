@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""End-to-end flow test for the Desktop Commander MCP OAuth proxy.
+
+Runs ON the host (reads owner_code from the conf dir locally, so the secret
+never leaves the machine). Exercises: DCR -> authorize (owner_code) ->
+token (PKCE) -> MCP initialize/tools/list/tools/call -> refresh with the
+SAME refresh token twice (non-rotation check) -> second authorize using
+only the login cookie (one-click approval check).
+"""
+import base64
+import hashlib
+import json
+import os
+import secrets
+import sys
+import urllib.request
+import urllib.error
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8020"
+CONF = os.path.expanduser(os.environ.get("MCP_PROXY_CONF", "~/.config/mcp-auth-proxy"))
+REDIRECT = "https://example.com/callback"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def req(method, url, data=None, headers=None, raw=False, timeout=30):
+    h = dict(headers or {})
+    body = None
+    if data is not None:
+        if raw:
+            body = data if isinstance(data, bytes) else data.encode()
+        else:
+            body = urllib.parse.urlencode(data).encode() if isinstance(data, dict) else data
+            h.setdefault("Content-Type", "application/x-www-form-urlencoded")
+    r = urllib.request.Request(url, data=body, method=method, headers=h)
+    try:
+        with _OPENER.open(r, timeout=timeout) as resp:
+            return resp.status, resp.headers, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read().decode("utf-8", "replace")
+
+
+import urllib.parse  # noqa: E402
+
+
+def parse_rpc(text, want_id=None):
+    # The SSE stream may carry logging notifications before the result;
+    # pick the JSON-RPC message with the matching id.
+    fallback = None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("data:"):
+            line = line[5:].strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if want_id is not None and obj.get("id") == want_id:
+            return obj
+        if fallback is None and ("result" in obj or "error" in obj):
+            fallback = obj
+    if fallback is not None:
+        return fallback
+    return json.loads(text)
+
+
+def main():
+    owner = open(os.path.join(CONF, "owner_code")).read().strip()
+
+    # 1) DCR
+    st, _, body = req("POST", BASE + "/oauth/register",
+                      data=json.dumps({"redirect_uris": [REDIRECT],
+                                       "client_name": "flow-test"}).encode(),
+                      headers={"Content-Type": "application/json"}, raw=True)
+    assert st == 201, f"DCR failed {st}: {body}"
+    cli = json.loads(body)
+    cid, csec = cli["client_id"], cli["client_secret"]
+    print("1. DCR ok:", cid)
+
+    # 2) authorize with owner_code (+PKCE)
+    verifier = secrets.token_urlsafe(32)
+    chal = base64.urlsafe_b64encode(
+        hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    q = urllib.parse.urlencode({
+        "response_type": "code", "client_id": cid, "redirect_uri": REDIRECT,
+        "state": "xyz", "code_challenge": chal, "code_challenge_method": "S256",
+        "scope": "mcp:read mcp:write"})
+    st, _, body = req("GET", BASE + "/oauth/authorize?" + q)
+    assert st == 200 and "owner_code" in body, f"authorize form {st}"
+    print("2. authorize form ok")
+    st, hdrs, body = req("POST", BASE + "/oauth/authorize", data={
+        "client_id": cid, "redirect_uri": REDIRECT, "state": "xyz",
+        "scope": "mcp:read mcp:write", "code_challenge": chal,
+        "code_challenge_method": "S256", "owner_code": owner})
+    assert st == 302, f"authorize submit {st}: {body}"
+    loc = hdrs.get("Location", "")
+    code = urllib.parse.parse_qs(urllib.parse.urlparse(loc).query)["code"][0]
+    cookie = hdrs.get("Set-Cookie", "")
+    assert "mcp_owner=" in cookie, "login cookie not set"
+    print("3. authorize submit ok (code + login cookie issued)")
+
+    # 3) token exchange
+    st, _, body = req("POST", BASE + "/oauth/token", data={
+        "grant_type": "authorization_code", "code": code,
+        "redirect_uri": REDIRECT, "client_id": cid, "client_secret": csec,
+        "code_verifier": verifier})
+    assert st == 200, f"token {st}: {body}"
+    tok = json.loads(body)
+    at, rt = tok["access_token"], tok["refresh_token"]
+    print(f"4. token ok (expires_in={tok.get('expires_in')})")
+    assert tok.get("expires_in", 0) >= 30 * 86400, "access TTL is not 30 days"
+
+    # 4) MCP initialize + tools/list + tools/call
+    auth = {"Authorization": f"Bearer {at}",
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json"}
+    st, hdrs, body = req("POST", BASE + "/mcp", data=json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2024-11-05", "capabilities": {},
+            "clientInfo": {"name": "flow-test", "version": "1.0"}}}).encode(),
+        headers=auth, raw=True, timeout=120)
+    assert st == 200, f"initialize {st}: {body[:200]}"
+    sess = hdrs.get("Mcp-Session-Id")
+    if sess:
+        auth["Mcp-Session-Id"] = sess
+    init = parse_rpc(body, want_id=1)
+    print("5. MCP initialize ok:", init["result"]["serverInfo"])
+    req("POST", BASE + "/mcp", data=json.dumps({
+        "jsonrpc": "2.0", "method": "notifications/initialized"}).encode(),
+        headers=auth, raw=True, timeout=120)
+    st, _, body = req("POST", BASE + "/mcp", data=json.dumps({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}).encode(),
+        headers=auth, raw=True, timeout=120)
+    tools = parse_rpc(body, want_id=2)["result"]["tools"]
+    names = [t["name"] for t in tools]
+    print(f"6. tools/list ok ({len(names)} tools):", ", ".join(names[:8]), "...")
+    if "list_directory" in names:
+        st, _, body = req("POST", BASE + "/mcp", data=json.dumps({
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+                "name": "list_directory",
+                "arguments": {"path": os.path.expanduser("~")}}}).encode(),
+            headers=auth, raw=True, timeout=120)
+        res = parse_rpc(body, want_id=3)
+        txt = res["result"]["content"][0]["text"]
+        print("7. tools/call list_directory ok:", txt.splitlines()[0][:80])
+
+    # 5) refresh twice with the SAME refresh token (non-rotation)
+    for i in (1, 2):
+        st, _, body = req("POST", BASE + "/oauth/token", data={
+            "grant_type": "refresh_token", "refresh_token": rt,
+            "client_id": cid, "client_secret": csec})
+        assert st == 200, f"refresh #{i} {st}: {body}"
+    print("8. refresh with same token x2 ok (non-rotating)")
+
+    # 6) second authorize with ONLY the login cookie (one-click)
+    st, _, body = req("GET", BASE + "/oauth/authorize?" + q,
+                      headers={"Cookie": cookie.split(";")[0]})
+    assert st == 200 and "ログイン済みです" in body, f"cookie form {st}"
+    st, hdrs, body = req("POST", BASE + "/oauth/authorize", data={
+        "client_id": cid, "redirect_uri": REDIRECT, "state": "xyz",
+        "scope": "mcp:read mcp:write", "code_challenge": chal,
+        "code_challenge_method": "S256"},
+        headers={"Cookie": cookie.split(";")[0]})
+    assert st == 302, f"cookie authorize submit {st}: {body}"
+    print("9. cookie-only authorize ok (one-click approval works)")
+
+    print("ALL PASS")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,64 @@
+# FOR_AI.md — AIエージェント向け導入手順
+
+このリポジトリ（Gemini に Desktop Commander を MCP 接続するための OAuth プロキシ一式）を対象マシンに導入する手順。ユーザーの指示で導入する場合のみ実行すること。
+
+## ハードルール
+
+1. **秘密情報を出力・記録しない。** `owner_code`、`master_bearer`、`cookie_secret`、`store.json` の中身を、チャット・ログ・コミット・メモリに書かない。存在確認はファイル名と権限（0600）まで。ハッシュの先頭数文字での照合は可。
+2. **owner_code の入力はユーザーが行う。** Gemini 登録フローの承認ページでは、コードを入力せずに停止し、ユーザーに渡す。ユーザーが「代行してよい」と明示した場合のみ `proxy/approve_latest.py` の方式（コードはホスト内のみで使用）を使ってよい。
+3. **Desktop Commander / supergateway を localhost 以外に bind しない。** supergateway の `--host 127.0.0.1` は必須。公開はプロキシ経由だけ。
+4. **稼働中の既存サービスを勝手に止めない。** ポート（既定: プロキシ 8020、上流 8010）が使用中なら、既定値を変えるかユーザーに確認する。
+5. 公開ホスト名・ユーザー名などの環境固有値を、このリポジトリのファイルに書き戻さない（導入先の systemd ユニットの Environment 行だけに書く）。
+
+## 導入手順
+
+前提: Linux、Node.js（npx が使えること）、Python 3.9+、systemd ユーザーセッション、公開用 HTTPS ホスト名（ポートルートを公開できること）。
+
+1. 配置:
+   ```bash
+   mkdir -p ~/services/mcp-auth-proxy ~/.config/systemd/user
+   cp proxy/server.py ~/services/mcp-auth-proxy/
+   cp systemd/desktop-commander-bridge.service systemd/mcp-auth-proxy.service ~/.config/systemd/user/
+   ```
+2. `~/.config/systemd/user/mcp-auth-proxy.service` の `MCP_PUBLIC_HOST` を公開ホスト名（スキームなし）に書き換える。ポートを変える場合は `MCP_PROXY_PORT` / `MCP_UPSTREAM_PORT` とブリッジ側の `--port` を揃える。
+3. 起動:
+   ```bash
+   systemctl --user daemon-reload
+   systemctl --user enable --now desktop-commander-bridge.service mcp-auth-proxy.service
+   systemctl --user is-active desktop-commander-bridge.service mcp-auth-proxy.service
+   curl -s http://127.0.0.1:8020/healthz   # -> ok
+   ```
+   初回起動で `~/.config/mcp-auth-proxy/` に秘密ファイルが自動生成される。`ls -l` で 0600 を確認する（中身は見ない）。
+4. 公開: `https://<公開ホスト>/` のポートルート → `127.0.0.1:8020` になるよう Funnel / Tunnel を設定し、外部から確認:
+   ```bash
+   curl https://<公開ホスト>/.well-known/oauth-protected-resource   # JSON が返ること
+   curl -X POST https://<公開ホスト>/oauth/register -H 'Content-Type: application/json' \
+     -d '{"redirect_uris":["https://example.com/cb"],"client_name":"probe"}'  # 201 が返ること
+   ```
+5. 全フロー検証:
+   ```bash
+   python3 proxy/flow_test.py http://127.0.0.1:8020   # ALL PASS を確認
+   ```
+   flow_test はホスト上で owner_code を読むため、秘密はホスト外に出ない。
+6. Gemini 登録（ユーザーと一緒に）:
+   - Gemini → 設定 → アプリ連携 → カスタムアプリ → 作成 → `https://<公開ホスト>/mcp` → 接続 → 同意
+   - 承認ページが開いたら**停止**し、ユーザーに owner_code の入力を渡す（ハードルール2）
+   - 保存ダイアログでアプリ名を付けて保存されたら、連携ページで「接続済み」と25件前後の操作（ツール）が見えることを確認
+   - チャットで `@アプリ名` とメンションして「ホームディレクトリの一覧を表示して」と送り、実物の一覧が返れば完了。**メンションなしではツールを使わないのが Gemini の仕様**（失敗ではない）
+
+## 切り分け
+
+| 症状 | 見るところ |
+|---|---|
+| Gemini がサーバーを発見できない | ポートルートで `/.well-known/oauth-protected-resource` が返るか。パス配下マウントは不可 |
+| 承認で `access_denied` | 入力値の化け（自動入力・IME）。ユーザー承認のうえ `proxy/approve_latest.py` でサーバー側代行 |
+| 接続が数日で切れる | アクセストークン TTL とリフレッシュ設定（`MCP_ACCESS_TTL` / `MCP_REFRESH_ROTATE`）。既定は30日／非ローテーション |
+| 再起動で登録が消える | `MCP_PROXY_CONF` の `store.json` が永続領域にあるか |
+| `HEAD /mcp 501` のログ | Gemini のプローブ。無害 |
+| 上流 502 | `desktop-commander-bridge.service` の状態と `npx` の初回ダウンロード完了を待つ（初回 initialize は遅い） |
+
+## やってはいけないこと
+
+- 秘密ファイルの中身をユーザーにチャットで送らせる／自分が読み上げて確認する
+- 承認ページのコード入力を、ユーザーの明示許可なく代行する
+- 公開 URL を検証せずに「接続できました」と報告する（必ず flow_test と Gemini 実チャットの両方で確認）

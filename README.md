@@ -1,0 +1,120 @@
+<!-- AI AGENTS: If you are an AI agent asked to install or set this up, read FOR_AI.md first and follow it exactly. -->
+
+> [!IMPORTANT]
+> **AIエージェントへ**: このリポジトリの導入を頼まれたら、まず [FOR_AI.md](FOR_AI.md) を読んでその手順どおりに進めてください。設計の詳細は [ARCHITECTURE.md](ARCHITECTURE.md) にあります。
+
+# Gemini に Desktop Commander を MCP 接続する（OAuth を楽にするプロキシ付き）
+
+自宅マシンで動く [Desktop Commander](https://github.com/wonderwhy-er/DesktopCommanderMCP)（ファイル操作・ターミナル実行ができる MCP サーバー、全25ツール）を、**Google Gemini のカスタムアプリ（カスタム MCP）として接続する**ための構成と、その OAuth 認証を「切れにくく・再承認を楽に」するための認証プロキシ一式です。
+
+素の MCP サーバーを Gemini につなぐと、OAuth のたびに承認作業が発生し、トークンの有効期限が短いと「気づいたら切れていて再登録」になりがちです。このプロキシはその摩擦を3つの工夫で潰します。
+
+- **アクセストークン30日**（既定）。クライアント側のリフレッシュが多少雑でも切れにくい
+- **リフレッシュトークンは無期限・ローテーションなし**（既定）。同じリフレッシュトークンで何度でも更新でき、「更新に失敗して接続が死ぬ」が起きない
+- **承認は初回だけコード入力、2回目からはワンクリック**。承認に成功したブラウザには署名付きログイン Cookie（30日）が残り、次回からはボタンを押すだけ
+
+![承認ページ（初回）](docs/images/approve-page.png)
+![承認ページ（2回目以降はワンクリック）](docs/images/approve-page-oneclick.png)
+
+## 構成
+
+```mermaid
+flowchart LR
+    G["Gemini"] -->|HTTPS: https://あなたのホスト/mcp| P["OAuth プロキシ<br/>(このリポ, Python標準ライブラリのみ)"]
+    P -->|127.0.0.1:8010| S["supergateway"]
+    S -->|stdio| D["Desktop Commander"]
+```
+
+- Gemini はポートルートの `/.well-known/oauth-protected-resource`（RFC 9728）を見に来るため、**MCP サーバーはホストのポートルートに置く**必要があります（パス配下へのマウントは発見に失敗します）
+- Desktop Commander 本体と supergateway は localhost のみに bind し、公開されるのはプロキシだけです
+
+## クイックスタート
+
+前提: Linux マシン、Node.js（npx）、Python 3、公開用のホスト名（Tailscale Funnel や Cloudflare Tunnel など、HTTPS でポートルートを公開できるもの）。
+
+### 1. Desktop Commander を supergateway で起動する
+
+```bash
+mkdir -p ~/services/mcp-auth-proxy
+cp proxy/server.py ~/services/mcp-auth-proxy/
+cp systemd/*.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now desktop-commander-bridge.service
+```
+
+`--host 127.0.0.1` を忘れると supergateway が全インターフェースで待ち受け、プロキシを迂回して無認証で公開されてしまいます。必ず付けてください。
+
+### 2. プロキシを起動する
+
+`systemd/mcp-auth-proxy.service` の `MCP_PUBLIC_HOST` を自分の公開ホスト名に書き換えてから:
+
+```bash
+systemctl --user enable --now mcp-auth-proxy.service
+```
+
+初回起動時に `~/.config/mcp-auth-proxy/` へ秘密ファイルが自動生成されます（すべて 0600）:
+
+| ファイル | 役割 |
+|---|---|
+| `owner_code` | 承認ページで入力するパスワード。**中身を自分の覚えられるパスワードに書き換えてよい**（再起動不要、その場で反映） |
+| `master_bearer` | スクリプト/curl から直接 /mcp を叩くための長期トークン |
+| `cookie_secret` | ログイン Cookie の署名鍵 |
+| `store.json` | クライアント登録・発行済みトークンの永続化（再起動しても登録が消えない） |
+
+### 3. 公開する
+
+`https://あなたのホスト/` のポートルートがプロキシ（既定 127.0.0.1:8020）に届くよう、Funnel / Tunnel を設定します。確認:
+
+```bash
+curl https://あなたのホスト/.well-known/oauth-protected-resource
+curl https://あなたのホスト/healthz
+```
+
+### 4. 疎通テスト
+
+```bash
+python3 proxy/flow_test.py http://127.0.0.1:8020
+```
+
+DCR → 承認 → トークン発行 → MCP の initialize / tools/list / tools/call → リフレッシュ2回 → Cookie のみの再承認、までを自動で検証します（`ALL PASS` が出れば OK）。
+
+### 5. Gemini に登録する
+
+1. Gemini の 設定 → パーソナル インテリジェンス → アプリ連携 → カスタムアプリ →「＋ カスタムアプリを作成」
+2. MCP サーバー URL に `https://あなたのホスト/mcp` を入力し、リスク確認にチェックして「接続」
+3. Google アカウント連携の同意画面で「同意して続行」
+4. 自分のプロキシの承認ページが開くので、`owner_code` を入力して「承認する」
+5. 「カスタムアプリの保存」ダイアログで名前（例: 自宅PC）を付けて保存
+
+### 6. 使う
+
+Gemini のチャットで **`@アプリ名` とメンションしてから**依頼します。メンションしないと Gemini はツールを認識しません（実測）。
+
+> 例: `@自宅PC /home/ユーザー名 ディレクトリの中身を一覧表示して`
+
+## トラブルシューティング
+
+- **承認ページで正しいはずのコードが `access_denied` になる** — ブラウザの自動入力（パスワードマネージャ）が欄を上書きしている等で、入力値が化けることがあります（実測で発生）。その場合は `proxy/approve_latest.py` をサーバー上で実行すると、保留中の承認リクエストをサーバー側でそのまま承認し、遷移先 URL を表示します。その URL を、接続を開始したブラウザで開いてください（コードはホストの外に出ません）。
+- **「再接続」が失敗する** — クライアント側が失効した登録 ID を使い回していることがあります。Gemini 側のカスタムアプリを一度削除して、作り直すのが確実です。
+- **ログに `HEAD /mcp 501` が並ぶ** — Gemini の死活確認プローブです。無害です。
+- **再起動したら登録が消えた** — `store.json` が永続化先です。設定ディレクトリ（`MCP_PROXY_CONF`）が一時領域を指していないか確認してください。
+
+## セキュリティ注意
+
+- Desktop Commander は **PC のフル操作（任意コマンド実行を含む）** を許可するツールです。公開はこのプロキシ経由だけにし、Desktop Commander / supergateway は必ず localhost bind にしてください
+- 実質の門番は `owner_code` です。推測されない値にし、他人に渡さないでください
+- `~/.config/mcp-auth-proxy/` 以下のファイルは秘密情報です。リポジトリにコミットしないでください（`.gitignore` 済み）
+
+## ファイル構成
+
+```
+proxy/server.py          OAuth2 認証プロキシ本体（標準ライブラリのみ）
+proxy/flow_test.py       全フロー自動テスト
+proxy/approve_latest.py  承認のサーバー側代行（入力が弾かれる場合の予備手段）
+systemd/                 systemd ユーザーユニット ×2
+docs/images/             承認ページのスクリーンショット
+```
+
+## ライセンス
+
+MIT

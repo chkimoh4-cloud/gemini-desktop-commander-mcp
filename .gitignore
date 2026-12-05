@@ -1,0 +1,7 @@
+# Secrets of a live deployment - never commit these.
+owner_code
+master_bearer
+cookie_secret
+store.json
+*.local
+__pycache__/

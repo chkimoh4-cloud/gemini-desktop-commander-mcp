@@ -1,0 +1,19 @@
+[Unit]
+Description=OAuth2 auth proxy in front of Desktop Commander MCP
+After=network.target desktop-commander-bridge.service
+BindsTo=desktop-commander-bridge.service
+
+[Service]
+Type=simple
+# Copy server.py to ~/services/mcp-auth-proxy/server.py (or adjust the path).
+ExecStart=/usr/bin/python3 %h/services/mcp-auth-proxy/server.py
+Environment=MCP_PROXY_PORT=8020
+Environment=MCP_UPSTREAM_PORT=8010
+Environment=MCP_PROXY_CONF=%h/.config/mcp-auth-proxy
+# Your public hostname (no scheme). The MCP URL becomes https://<host>/mcp
+Environment=MCP_PUBLIC_HOST=mcp.example.com
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
