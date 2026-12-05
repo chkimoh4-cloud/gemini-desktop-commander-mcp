@@ -21,7 +21,9 @@
 | **Cookie 窃取・改ざん** | `mcp_owner` Cookie は HMAC-SHA256 署名付き、`HttpOnly; Secure; SameSite=Lax; Path=/oauth`（`owner_code` 本体は Cookie に含めない） |
 | **ワンクリック承認の CSRF** | Cookie のみでの `POST /oauth/authorize` には、`mcp_owner` Cookie の SHA-256・`client_id`・`redirect_uri` に紐付く署名付き短命 CSRF トークン（15分有効）を必須化。未認証 GET で取得したトークンの流用を拒否 |
 | **クリックジャッキング・XSS** | `Content-Security-Policy`（`default-src 'none'; ... frame-ancestors 'none'`）、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、全出力の HTML エスケープ |
-| **承認画面のフィッシング** | 承認画面に `client_name` / `client_id` に加えて **`redirect_uri` を明示表示**。`/oauth/authorize` は CORS 許可対象から除外 |
+| **承認画面のフィッシング** | 承認画面に `client_name`（未検証と明記）/ `client_id` に加えて **リダイレクト先ホストを大きく表示**。`/oauth/authorize` は CORS 許可対象から除外 |
+| **攻撃者が登録したクライアントのワンクリック承認** | DCR は誰でも実行できるため、ログイン Cookie だけでの承認（ワンクリック）は `redirect_uri` のホストが `MCP_TRUSTED_REDIRECT_HOSTS`（既定 `oauth-redirect.googleusercontent.com,gemini.google.com`、完全一致）にある場合のみ。それ以外は Cookie があっても毎回 `owner_code` 必須で、警告を表示 |
+| **非ASCII文字による認証処理のクラッシュ** | 秘密値の比較は UTF-8 の bytes に変換して `hmac.compare_digest`（`_ct_eq`）。非ASCIIの `owner_code` も使え、非ASCIIのトークン等を送られても 401/403 で拒否 |
 
 ### 3. 総当たり・DoS・HTTP プロキシ層
 
@@ -44,6 +46,8 @@
 - **長寿命トークン（既定値）**: 接続切れ防止のため、アクセストークン 30日・リフレッシュトークン無期限/非ローテーションを既定としています。厳格化する場合は環境変数 `MCP_ACCESS_TTL` / `MCP_REFRESH_TTL` / `MCP_REFRESH_ROTATE=1` を設定してください。
 - **認証通過後のツール実行権限**: Desktop Commander 自体は任意コマンド実行を含むフル操作ツールです。正当なトークン経由の呼び出し内容やプロンプトインジェクションはプロキシ層では制限しません。
 - **nginx 相乗り（同一オリジン）**: 既存アプリと同じホスト名に相乗りする場合、既存アプリ側に XSS があると同一オリジン制約上 `mcp_owner` Cookie 経由で承認を突破され得ます。安全性を優先する場合は専用ホスト名で分離してください。
+- **`owner_code` を入力して承認する場合**: 信頼リスト外のクライアントでも、`owner_code` を入力すれば承認できます。承認画面のリダイレクト先ホストを必ず確認し、心当たりのないものは承認しないでください。
+- **登録枠・失敗回数の共有**: DCR（既定1時間30件）と `owner_code` 失敗回数制限は全体で共有です。第三者が枠を使い切ると、新規登録や Cookie なしの承認が一時的にできなくなることがあります（Funnel 経由では接続元 IP を取得できないため）。
 - **`owner_code` の強度**: 自動生成の 32 バイトランダム値のまま使うことを推奨します（推測されやすい短い文字列に変更しないこと）。
 
 ## トークン・Cookie 漏洩時の緊急失効手順
