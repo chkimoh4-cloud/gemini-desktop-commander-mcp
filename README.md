@@ -3,11 +3,11 @@
 > [!IMPORTANT]
 > **AI エージェントへ**: 導入を頼まれたら、まず [FOR_AI.md](FOR_AI.md) を読んで手順どおりに進めてください。人間が手動で導入する場合は [FOR_HUMANS.md](FOR_HUMANS.md)、設計詳細は [ARCHITECTURE.md](ARCHITECTURE.md) を参照してください。
 
-# Gemini に Desktop Commander を MCP 接続する（OAuth を楽にするプロキシ付き）
+# Gemini に自宅 PC（Desktop Commander）を MCP 接続する — 認証プロキシ付き
 
 [![Cross-OS CI](https://github.com/kuraneko1/gemini-desktop-commander-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/kuraneko1/gemini-desktop-commander-mcp/actions/workflows/ci.yml)
 
-自宅マシンの [Desktop Commander](https://github.com/wonderwhy-er/DesktopCommanderMCP)（ファイル操作・ターミナル実行、全25ツール）を Google Gemini のカスタムアプリ（カスタム MCP）として接続するための構成と認証プロキシです。OAuth の切れやすさと再承認の手間を3つの工夫で解消します。
+自宅マシンの [Desktop Commander](https://github.com/wonderwhy-er/DesktopCommanderMCP)（ファイル操作・ターミナル実行、全25ツール）を Google Gemini のカスタムアプリ（カスタム MCP）として接続する構成です。Gemini 接続に必須の OAuth 2.0 認証を単一 Python ファイルの認証プロキシで丸ごと代行し、トークン切れ・再ログインの手間を3つの工夫でなくします。
 
 - **アクセストークン30日**（既定）— クライアント側のリフレッシュが雑でも切れにくい
 - **リフレッシュトークン無期限・非ローテーション**（既定）— 同じトークンで何度でも更新でき、更新失敗で接続が死なない
