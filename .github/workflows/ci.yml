@@ -56,7 +56,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx -y supergateway --stdio "npx -y @wonderwhy-er/desktop-commander" --host 127.0.0.1 --port 8010 --streamableHttpPath /mcp > /tmp/bridge.log 2>&1 &
+          npx -y supergateway --stdio "npx -y @wonderwhy-er/desktop-commander" --outputTransport streamableHttp --stateful --host 127.0.0.1 --port 8010 --streamableHttpPath /mcp > /tmp/bridge.log 2>&1 &
           BRIDGE_PID=$!
           MCP_PUBLIC_HOST=ci.example.ts.net python3 proxy/server.py > /tmp/proxy.log 2>&1 &
           PROXY_PID=$!
@@ -104,13 +104,15 @@ jobs:
               Start-Sleep -Seconds 1
             }
             if (-not $ready) {
-              if (Test-Path (Join-Path $ConfDir "proxy.log")) { Get-Content (Join-Path $ConfDir "proxy.log") }
+              if (Test-Path (Join-Path $ConfDir "bridge.log")) { Write-Host "=== bridge.log ==="; Get-Content (Join-Path $ConfDir "bridge.log") }
+              if (Test-Path (Join-Path $ConfDir "proxy.log")) { Write-Host "=== proxy.log ==="; Get-Content (Join-Path $ConfDir "proxy.log") }
               throw "Services did not become ready in time"
             }
 
             python proxy\flow_test.py http://127.0.0.1:8020
             if ($LASTEXITCODE -ne 0) {
-              if (Test-Path (Join-Path $ConfDir "proxy.log")) { Get-Content (Join-Path $ConfDir "proxy.log") }
+              if (Test-Path (Join-Path $ConfDir "bridge.log")) { Write-Host "=== bridge.log ==="; Get-Content (Join-Path $ConfDir "bridge.log") }
+              if (Test-Path (Join-Path $ConfDir "proxy.log")) { Write-Host "=== proxy.log ==="; Get-Content (Join-Path $ConfDir "proxy.log") }
               exit $LASTEXITCODE
             }
           } finally {

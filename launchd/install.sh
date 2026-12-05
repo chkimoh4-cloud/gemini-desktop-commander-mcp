@@ -49,6 +49,9 @@ cat > "$BRIDGE_PLIST" <<EOF
     <string>supergateway</string>
     <string>--stdio</string>
     <string>npx -y @wonderwhy-er/desktop-commander</string>
+    <string>--outputTransport</string>
+    <string>streamableHttp</string>
+    <string>--stateful</string>
     <string>--host</string>
     <string>127.0.0.1</string>
     <string>--port</string>

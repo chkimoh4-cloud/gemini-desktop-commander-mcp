@@ -8,7 +8,7 @@ Type=simple
 # streamable HTTP on 127.0.0.1:8010. --host 127.0.0.1 is essential:
 # without it supergateway listens on all interfaces and bypasses the
 # OAuth proxy.
-ExecStart=/usr/bin/npx -y supergateway --stdio "npx -y @wonderwhy-er/desktop-commander" --host 127.0.0.1 --port 8010 --streamableHttpPath /mcp
+ExecStart=/usr/bin/npx -y supergateway --stdio "npx -y @wonderwhy-er/desktop-commander" --outputTransport streamableHttp --stateful --host 127.0.0.1 --port 8010 --streamableHttpPath /mcp
 Restart=on-failure
 RestartSec=3
 
