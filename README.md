@@ -190,6 +190,11 @@ systemd/                 systemd ユーザーユニット ×2
 docs/images/             承認ページのスクリーンショット
 ```
 
+## クレジット
+
+- [Desktop Commander](https://github.com/wonderwhy-er/DesktopCommanderMCP) — Eduards Ruzga (@wonderwhy-er), MIT License（MCP サーバー本体）
+- [supergateway](https://github.com/supercorp-ai/supergateway) — Supercorp, MIT License（stdio → HTTP 変換）
+
 ## ライセンス
 
 MIT
