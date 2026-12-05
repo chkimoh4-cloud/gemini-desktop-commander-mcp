@@ -12,7 +12,7 @@
 
 ## 導入手順
 
-前提: Linux、Node.js（npx が使えること）、Python 3.9+、systemd ユーザーセッション、公開用 HTTPS ホスト名（ポートルートを公開できること）。
+前提: Linux、Node.js（npx が使えること）、Python 3.9+、systemd ユーザーセッション、Tailscale（公開は Funnel を使う。未導入なら公式インストーラで導入し、`tailscale up` でログインまで済ませる）。
 
 1. 配置:
    ```bash
@@ -29,7 +29,12 @@
    curl -s http://127.0.0.1:8020/healthz   # -> ok
    ```
    初回起動で `~/.config/mcp-auth-proxy/` に秘密ファイルが自動生成される。`ls -l` で 0600 を確認する（中身は見ない）。
-4. 公開: `https://<公開ホスト>/` のポートルート → `127.0.0.1:8020` になるよう Funnel / Tunnel を設定し、外部から確認:
+4. 公開（Tailscale Funnel）: Gemini は Google 側サーバーから接続してくるため公開 URL が必須で、tailnet 内限定のアドレスでは動かない。公開ホスト名は `<マシン名>.<tailnet名>.ts.net` で、`MCP_PUBLIC_HOST` と一致させる。公開ホストはこの用途に占有させる（他の Funnel / Serve と併用しない）。
+   ```bash
+   sudo tailscale funnel --bg 8020   # 初回は案内 URL を開いて Funnel を有効化してから再実行（管理画面で HTTPS 証明書の有効化も必要）
+   tailscale funnel status           # https://<マシン名>.<tailnet名>.ts.net (Funnel on) を確認
+   ```
+   そのうえで外部から確認:
    ```bash
    curl https://<公開ホスト>/.well-known/oauth-protected-resource   # JSON が返ること
    curl -X POST https://<公開ホスト>/oauth/register -H 'Content-Type: application/json' \

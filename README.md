@@ -20,7 +20,7 @@
 
 ```mermaid
 flowchart LR
-    G["Gemini"] -->|HTTPS: https://あなたのホスト/mcp| P["OAuth プロキシ<br/>(このリポ, Python標準ライブラリのみ)"]
+    G["Gemini"] -->|HTTPS: https://<マシン名>.<tailnet名>.ts.net/mcp| P["OAuth プロキシ<br/>(このリポ, Python標準ライブラリのみ)"]
     P -->|127.0.0.1:8010| S["supergateway"]
     S -->|stdio| D["Desktop Commander"]
 ```
@@ -30,7 +30,7 @@ flowchart LR
 
 ## クイックスタート
 
-前提: Linux マシン、Node.js（npx）、Python 3、公開用のホスト名（Tailscale Funnel や Cloudflare Tunnel など、HTTPS でポートルートを公開できるもの）。
+前提: Linux マシン、Node.js（npx）、Python 3、Tailscale アカウント（公開は Tailscale Funnel を使います。手順はステップ3）。
 
 ### 1. Desktop Commander を supergateway で起動する
 
@@ -61,13 +61,35 @@ systemctl --user enable --now mcp-auth-proxy.service
 | `cookie_secret` | ログイン Cookie の署名鍵 |
 | `store.json` | クライアント登録・発行済みトークンの永続化（再起動しても登録が消えない） |
 
-### 3. 公開する
+### 3. Tailscale Funnel で公開する
 
-`https://あなたのホスト/` のポートルートがプロキシ（既定 127.0.0.1:8020）に届くよう、Funnel / Tunnel を設定します。確認:
+Gemini は Google 側のサーバーが MCP の URL へ接続してくるため、LAN 内や tailnet 内だけで届くアドレスでは使えません。インターネットから HTTPS で届く公開 URL が必要で、ここでは Tailscale Funnel を使います（独自ドメインは不要です）。
+
+Tailscale が未導入なら:
 
 ```bash
-curl https://あなたのホスト/.well-known/oauth-protected-resource
-curl https://あなたのホスト/healthz
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up   # 表示される URL からブラウザでログイン
+```
+
+公開ホスト名は `<マシン名>.<tailnet名>.ts.net` になります（`tailscale status` で確認できます）。ステップ2の `MCP_PUBLIC_HOST` にはこのホスト名を設定してください。
+
+Funnel で公開します:
+
+```bash
+sudo tailscale funnel --bg 8020
+```
+
+- 初回は「Funnel がこの tailnet で有効化されていない」という案内と管理画面の URL が表示されます。開いて有効化してから再実行してください（管理画面の DNS 設定で HTTPS 証明書が有効になっていることも必要です）
+- これで `https://<マシン名>.<tailnet名>.ts.net/`（ポート 443）のポートルートがプロキシ（既定 127.0.0.1:8020）に届くようになります。Funnel が使えるポートは 443 / 8443 / 10000 のみで、443 が無難です
+- 公開ホストはこの用途に占有してください（同じホスト名で別の Funnel / Serve を併用しないこと。ポートルートの設計と競合します）
+- 状態確認は `tailscale funnel status`、公開を止めるときは `sudo tailscale funnel reset`
+
+確認:
+
+```bash
+curl https://<マシン名>.<tailnet名>.ts.net/.well-known/oauth-protected-resource
+curl https://<マシン名>.<tailnet名>.ts.net/healthz
 ```
 
 ### 4. 疎通テスト
@@ -81,7 +103,7 @@ DCR → 承認 → トークン発行 → MCP の initialize / tools/list / tool
 ### 5. Gemini に登録する
 
 1. Gemini の 設定 → パーソナル インテリジェンス → アプリ連携 → カスタムアプリ →「＋ カスタムアプリを作成」
-2. MCP サーバー URL に `https://あなたのホスト/mcp` を入力し、リスク確認にチェックして「接続」
+2. MCP サーバー URL に `https://<マシン名>.<tailnet名>.ts.net/mcp` を入力し、リスク確認にチェックして「接続」
 3. Google アカウント連携の同意画面で「同意して続行」
 4. 自分のプロキシの承認ページが開くので、`owner_code` を入力して「承認する」
 5. 「カスタムアプリの保存」ダイアログで名前（例: 自宅PC）を付けて保存
