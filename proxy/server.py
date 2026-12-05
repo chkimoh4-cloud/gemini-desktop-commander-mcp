@@ -232,6 +232,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- generic helpers ----
     def _body(self):
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            return self._read_chunked()
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -241,6 +243,35 @@ class Handler(BaseHTTPRequestHandler):
         if length > 4 * 1024 * 1024:
             return None
         return self.rfile.read(length)
+
+    def _read_chunked(self):
+        # Some clients (notably Google's MCP client) send request bodies with
+        # chunked transfer encoding and no Content-Length. Without decoding,
+        # the body reads as empty and the upstream rejects it with a 400.
+        out = bytearray()
+        while True:
+            line = self.rfile.readline(65536)
+            if not line:
+                return None
+            try:
+                size = int(line.split(b";")[0].strip(), 16)
+            except ValueError:
+                return None
+            if size == 0:
+                while True:
+                    trailer = self.rfile.readline(65536)
+                    if trailer in (b"\r\n", b"\n", b""):
+                        break
+                break
+            if len(out) + size > 4 * 1024 * 1024:
+                return None
+            chunk = self.rfile.read(size)
+            if len(chunk) != size:
+                return None
+            out += chunk
+            if self.rfile.read(2) != b"\r\n":
+                return None
+        return bytes(out)
 
     def do_OPTIONS(self):
         self.send_response(204)
