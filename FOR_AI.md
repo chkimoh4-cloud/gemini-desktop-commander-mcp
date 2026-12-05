@@ -30,7 +30,7 @@
    ```
    初回起動で `~/.config/mcp-auth-proxy/` に秘密ファイルが自動生成される。`ls -l` で 0600 を確認する（中身は見ない）。
    ブリッジが起動しない場合は Node.js の配置を確認する。ユニットの `ExecStart` は `/usr/bin/npx` だが、nvm / fnm / volta 環境では `which npx` の結果に書き換えるだけでは不十分で、内側の `npx` / `node` が systemd ユーザーセッションの `PATH` で見つからないと落ちる。その場合はブリッジのユニットに `Environment=PATH=<node の bin ディレクトリ>:/usr/local/bin:/usr/bin:/bin` を追記する。また、SSH ログアウト後も動かし続けるなら `loginctl enable-linger $USER` を一度実行しておく。
-4. 公開（Tailscale Funnel）: Gemini は Google 側サーバーから接続してくるため公開 URL が必須で、tailnet 内限定のアドレスでは動かない。公開ホスト名は `<マシン名>.<tailnet名>.ts.net` で、`MCP_PUBLIC_HOST` と一致させる。フルホスト名は通常の `tailscale status` には出ないため、`tailscale status --self --json | grep DNSName` で確認する。公開ホストは原則この用途に占有させる（他の Funnel / Serve と併用しない）。ただし既存の公開サービスが同じホスト名の 443 を使っている場合は、占有を強制せず、前面リバースプロキシで `/.well-known/`・`/oauth/`・`/mcp` の3系統だけを認証プロキシへ回す相乗り構成を提案する（README ステップ4の「既存の公開サービスと相乗りする場合」参照）。
+4. 公開（Tailscale Funnel）: Gemini は Google 側サーバーから接続してくるため公開 URL が必須で、tailnet 内限定のアドレスでは動かない。公開ホスト名は `<マシン名>.<tailnet名>.ts.net` で、`MCP_PUBLIC_HOST` と一致させる。フルホスト名は通常の `tailscale status` には出ないため、`tailscale status --self --json | grep DNSName` で確認する。公開ホストは原則この用途に占有させる（他の Funnel / Serve と併用しない）。ただし既存の公開サービスが同じホスト名の 443 を使っている場合は、占有を強制せず、前面リバースプロキシで `/.well-known/`・`/oauth/`・`/mcp` の3系統だけを認証プロキシへ回す相乗り構成を提案する（[FOR_HUMANS.md](FOR_HUMANS.md) ステップ4の「既存の公開サービスと相乗りする場合」参照）。
    ```bash
    sudo tailscale funnel --bg 8020   # 初回は案内 URL を開いて Funnel を有効化してから再実行（管理画面で HTTPS 証明書の有効化も必要）
    tailscale funnel status           # https://<マシン名>.<tailnet名>.ts.net (Funnel on) を確認
