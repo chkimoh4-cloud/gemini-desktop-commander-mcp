@@ -142,3 +142,7 @@ docs/images/             承認ページのスクリーンショット
 ## ライセンス
 
 MIT
+
+## 関連ドキュメント
+
+- [CONNECT_MUSE.md](CONNECT_MUSE.md) — Muse（AIエージェント）自身を Tailscale で自分の PC につなぎ、SSH で操作できるようにする手順
