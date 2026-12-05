@@ -29,8 +29,10 @@ Usability defaults (tuned so MCP clients such as Gemini stay connected):
     (set MCP_REFRESH_ROTATE=1 to restore rotation, MCP_REFRESH_TTL to
     give refresh tokens a finite lifetime in seconds).
   * After one successful owner_code approval the browser gets a signed
-    30-day login cookie (MCP_OWNER_COOKIE_TTL); later approvals for new
-    clients are a single click on the approve button.
+    30-day login cookie (MCP_OWNER_COOKIE_TTL); later approvals are a single
+    click, but ONLY for clients whose redirect_uri host is in
+    MCP_TRUSTED_REDIRECT_HOSTS (default: gemini.google.com). Any other
+    redirect target always needs owner_code (client registration is open).
 Stdlib only. No third-party dependencies.
 """
 import base64
@@ -69,6 +71,14 @@ REFRESH_TTL = int(os.environ.get("MCP_REFRESH_TTL", "0"))  # 0 = never expires
 REFRESH_ROTATE = os.environ.get("MCP_REFRESH_ROTATE", "0") == "1"
 CODE_TTL = 600             # 10 minutes
 CSRF_TTL = 900             # 15 minutes
+# One-click (cookie-only) approval is allowed ONLY when the client's redirect_uri
+# host is on this list (exact host match, comma separated). Dynamic client
+# registration is open to anyone, so any other redirect target must be approved
+# by typing owner_code every time (an attacker-registered client could otherwise
+# get a one-click approval from a logged-in owner).
+TRUSTED_REDIRECT_HOSTS = {
+    h.strip().lower() for h in os.environ.get(
+        "MCP_TRUSTED_REDIRECT_HOSTS", "gemini.google.com").split(",") if h.strip()}
 OWNER_COOKIE_NAME = "mcp_owner"
 OWNER_COOKIE_TTL = int(os.environ.get("MCP_OWNER_COOKIE_TTL", str(30 * 86400)))
 
@@ -85,6 +95,17 @@ _HEX_CHUNK_RE = re.compile(rb"^[0-9a-fA-F]{1,8}$")
 _rate_lock = threading.Lock()
 _auth_fails = []  # monotonic timestamps of failed owner_code attempts
 _dcr_times = []   # monotonic timestamps of DCR registrations
+
+
+def _ct_eq(a, b):
+    """Constant-time equality for str/bytes. hmac.compare_digest() raises
+    TypeError on non-ASCII str, which would crash the handler (and make a
+    non-ASCII owner_code unusable), so compare UTF-8 bytes instead."""
+    if isinstance(a, str):
+        a = a.encode("utf-8", "surrogatepass")
+    if isinstance(b, str):
+        b = b.encode("utf-8", "surrogatepass")
+    return hmac.compare_digest(a, b)
 
 
 def _csrf_binding(cookie_val):
@@ -127,7 +148,7 @@ def _valid_csrf_token(token, cookie_val, client_id, redirect_uri):
         separators=(",", ":"), ensure_ascii=True,
     ).encode("utf-8")
     expect = hmac.new(key, payload, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(sig, expect)
+    return _ct_eq(sig, expect)
 
 
 def _auth_rate_limited():
@@ -205,7 +226,7 @@ def _get_valid_owner_cookie(handler):
                 continue
             expect = hmac.new(key, f"owner:{exp}".encode("ascii"),
                               hashlib.sha256).hexdigest()
-            if hmac.compare_digest(sig, expect):
+            if _ct_eq(sig, expect):
                 return val
     return None
 
@@ -293,6 +314,17 @@ def _valid_redirect(uri):
     return False
 
 
+def _redirect_host(uri):
+    try:
+        return (urllib.parse.urlsplit(uri).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _redirect_trusted(uri):
+    return _redirect_host(uri) in TRUSTED_REDIRECT_HOSTS
+
+
 def _s256(verifier):
     digest = hashlib.sha256(verifier.encode("ascii", errors="strict")).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
@@ -314,7 +346,7 @@ def _check_mcp_auth(handler):
         master = _read_secret(MASTER_BEARER_FILE)
     except FileNotFoundError:
         master = ""
-    if master and hmac.compare_digest(token, master):
+    if master and _ct_eq(token, master):
         return True, "master"
     with _lock:
         data = _load_store()
@@ -603,17 +635,28 @@ class Handler(BaseHTTPRequestHandler):
         who = f"{esc(cli_name)}（<code>{esc(client_id)}</code>）" if cli_name \
             else f"<code>{esc(client_id)}</code>"
         cookie_val = _get_valid_owner_cookie(self)
-        if cookie_val:
+        trusted = _redirect_trusted(redirect_uri)
+        rhost = _redirect_host(redirect_uri)
+        if cookie_val and trusted:
             auth_block = "<p>ログイン済みです。ボタンを押すだけで承認できます。</p>"
         else:
             auth_block = """<p>承認するにはこのマシンの <code>owner_code</code> を入力してください。</p>
 <p><input type="password" name="owner_code" placeholder="owner code" style="width:100%;padding:8px"></p>"""
+        if trusted:
+            warn = ""
+        else:
+            warn = (f'<p style="border:2px solid #c00;padding:8px;color:#900">'
+                    f'⚠ リダイレクト先 <b>{esc(rhost)}</b> は信頼リスト'
+                    f'（MCP_TRUSTED_REDIRECT_HOSTS）にありません。'
+                    f'心当たりがなければ承認しないでください。承認すると、'
+                    f'このマシンの操作権限がそのサイトに渡ります。</p>')
         csrf = _csrf_token(cookie_val, client_id, redirect_uri)
         page = f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
 <title>MCP 接続の承認</title></head><body style="font-family:sans-serif;max-width:560px;margin:40px auto">
 <h2>MCP 接続の承認</h2>
-<p>クライアント {who} が <code>/mcp</code> へのアクセスを求めています。</p>
-<p style="font-size:0.9em;color:#555;word-break:break-all">リダイレクト先: <code>{esc(redirect_uri)}</code></p>
+<p>クライアント {who}（名前は自己申告で未検証）が <code>/mcp</code> へのアクセスを求めています。</p>
+<p style="word-break:break-all">リダイレクト先: <b>{esc(rhost)}</b><br><span style="font-size:0.85em;color:#555"><code>{esc(redirect_uri)}</code></span></p>
+{warn}
 <form method="post" action="/oauth/authorize">
 {auth_block}
 <input type="hidden" name="csrf_token" value="{esc(csrf)}">
@@ -650,7 +693,8 @@ class Handler(BaseHTTPRequestHandler):
         state, scope = g("state"), g("scope") or " ".join(SCOPES)
         challenge, method, resource = g("code_challenge"), g("code_challenge_method") or "S256", g("resource")
         cookie_val = _get_valid_owner_cookie(self)
-        if cookie_val:
+        one_click = bool(cookie_val) and _redirect_trusted(redirect_uri)
+        if one_click:
             if not _valid_csrf_token(g("csrf_token"), cookie_val, client_id, redirect_uri):
                 return _send_json(self, 403, {"error": "invalid_csrf"})
         else:
@@ -662,7 +706,7 @@ class Handler(BaseHTTPRequestHandler):
                 owner = _read_secret(OWNER_CODE_FILE)
             except FileNotFoundError:
                 owner = ""
-            via_code = bool(owner) and hmac.compare_digest(g("owner_code"), owner)
+            via_code = bool(owner) and _ct_eq(g("owner_code"), owner)
             if via_code:
                 _clear_auth_fails()
             else:
@@ -693,6 +737,9 @@ class Handler(BaseHTTPRequestHandler):
                 "used": False,
             }
             _save_store(data)
+        print(f"{self.address_string()} approved client={client_id} "
+              f"redirect_host={_redirect_host(redirect_uri)} "
+              f"via={'cookie' if one_click else 'owner_code'}")
         dest = redirect_uri + ("&" if "?" in redirect_uri else "?") + urllib.parse.urlencode(
             {"code": code, "state": state} if state else {"code": code})
         self.send_response(302)
@@ -724,7 +771,7 @@ class Handler(BaseHTTPRequestHandler):
         if cli is None:
             return cid, False
         if cli.get("secret"):
-            if not csec or not hmac.compare_digest(csec, cli["secret"]):
+            if not csec or not _ct_eq(csec, cli["secret"]):
                 return cid, False
             return cid, True
         return cid, True  # public client (PKCE-bound)
@@ -780,7 +827,7 @@ class Handler(BaseHTTPRequestHandler):
                     got = _s256(verifier)
                 except (ValueError, UnicodeError):
                     return _send_json(self, 400, {"error": "invalid_grant"})
-                if not verifier or not hmac.compare_digest(got, chal):
+                if not verifier or not _ct_eq(got, chal):
                     return _send_json(self, 400, {"error": "invalid_grant"})
             rec["used"] = True
             del data["codes"][code]
