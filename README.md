@@ -104,7 +104,7 @@ sudo tailscale funnel --bg 8020
 
 - 初回は「Funnel がこの tailnet で有効化されていない」という案内と管理画面の URL が表示されます。開いて有効化してから再実行してください（管理画面の DNS 設定で HTTPS 証明書が有効になっていることも必要です）
 - これで `https://<マシン名>.<tailnet名>.ts.net/`（ポート 443）のポートルートがプロキシ（既定 127.0.0.1:8020）に届くようになります。Funnel が使えるポートは 443 / 8443 / 10000 のみで、443 が無難です
-- 公開ホストはこの用途に占有してください（同じホスト名で別の Funnel / Serve を併用しないこと。ポートルートの設計と競合します）
+- 公開ホストは原則この用途に占有してください（同じホスト名で別の Funnel / Serve を併用しないこと。ポートルートの設計と競合します）。既に別のサービスを公開している場合は、下記の相乗り構成も使えます
 - 状態確認は `tailscale funnel status`、公開を止めるときは `sudo tailscale funnel reset`
 
 確認:
@@ -113,6 +113,26 @@ sudo tailscale funnel --bg 8020
 curl https://<マシン名>.<tailnet名>.ts.net/.well-known/oauth-protected-resource
 curl https://<マシン名>.<tailnet名>.ts.net/healthz
 ```
+
+#### 既存の公開サービスと相乗りする場合
+
+公開ホスト名（443）で既に別のサービスを公開している場合でも、前面にリバースプロキシ（nginx 等）を置けば相乗りできます。Gemini が必要とするのは `/.well-known/`、`/oauth/`、`/mcp` の3系統だけなので、そのパスだけを認証プロキシへ回し、残りは既存サービスへ流します。
+
+```nginx
+# 前面プロキシ（nginx）の server ブロックに足す
+location /.well-known/ { proxy_pass http://127.0.0.1:8020; proxy_set_header Host $host; }
+location /oauth/       { proxy_pass http://127.0.0.1:8020; proxy_set_header Host $host; }
+location /mcp          { proxy_pass http://127.0.0.1:8020; proxy_set_header Host $host; proxy_http_version 1.1; }
+```
+
+条件:
+
+- 既存サービスがこの3系統のパスを使っていないこと（使っている場合は相乗りできません。別のホスト名を用意してください）
+- この3系統にはリダイレクトやパスの書き換えを挟まないこと（Gemini の発見処理と OAuth が壊れます）
+- Funnel の向き先は前面プロキシにすること（プロキシへ直接向けない）
+- `MCP_PUBLIC_HOST` は公開ホスト名のまま変えないこと
+
+ホスト名ごと分けられる構成（独自ドメイン + Cloudflare Tunnel 等）なら、ホスト名単位の振り分けの方が単純です。著者の環境でも、ubuntu は nginx 前面のパス振り分け、x230 はゲートウェイ前面のホスト名振り分けで、既存サービスと相乗りしています。
 
 ### 5. 疎通テスト
 
