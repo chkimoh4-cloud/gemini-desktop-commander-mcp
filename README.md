@@ -32,7 +32,7 @@ flowchart LR
 
 ## クイックスタート
 
-前提: Linux マシン、Node.js（npx）、Python 3、Tailscale アカウント（公開は Tailscale Funnel を使います。手順はステップ4）。
+前提: Linux マシン、Node.js（npx）、Python 3.9+、Tailscale アカウント（公開は Tailscale Funnel を使います。手順はステップ4）。
 
 ### 1. Tailscale を導入して公開ホスト名を確認する
 
@@ -43,7 +43,11 @@ curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up   # 表示される URL からブラウザでログイン
 ```
 
-公開ホスト名は `<マシン名>.<tailnet名>.ts.net` になります（`tailscale status` で確認できます）。ステップ3の `MCP_PUBLIC_HOST` に設定するので控えておいてください。
+公開ホスト名は `<マシン名>.<tailnet名>.ts.net` になります。通常の `tailscale status` は短縮名しか表示しないので、フルホスト名は次のコマンドで確認してください。ステップ3の `MCP_PUBLIC_HOST` に設定するので控えておいてください。
+
+```bash
+tailscale status --self --json | grep DNSName
+```
 
 ### 2. リポジトリを取得し、Desktop Commander を supergateway で起動する
 
@@ -59,7 +63,9 @@ systemctl --user enable --now desktop-commander-bridge.service
 
 `--host 127.0.0.1` を忘れると supergateway が全インターフェースで待ち受け、プロキシを迂回して無認証で公開されてしまいます。必ず付けてください。
 
-なおブリッジのユニットの `ExecStart` は `/usr/bin/npx` を指しています。Node.js を nvm / fnm / volta などで入れている場合は、`which npx` の結果に合わせて `~/.config/systemd/user/desktop-commander-bridge.service` のパスを書き換えてください（書き換えたら `systemctl --user daemon-reload` を再実行）。
+なおブリッジのユニットの `ExecStart` は `/usr/bin/npx` を指しています。Node.js を nvm / fnm / volta などで入れている場合は、`which npx` の結果に合わせて `~/.config/systemd/user/desktop-commander-bridge.service` のパスを書き換えてください（書き換えたら `systemctl --user daemon-reload` を再実行）。それだけでは足りない環境があります。ExecStart の内側で呼ばれる `npx` や `node` は systemd ユーザーセッションの `PATH` で探されるため、Node の bin ディレクトリが既定の `PATH` に無いとブリッジが起動しません。その場合はユニットに `Environment=PATH=<node の bin ディレクトリ>:/usr/local/bin:/usr/bin:/bin` を追記してください。
+
+また、SSH ログアウト後もサービスを動かし続けたい場合は `loginctl enable-linger $USER` を一度実行しておいてください。
 
 ### 3. プロキシを設定して起動する
 
@@ -116,6 +122,8 @@ python3 proxy/flow_test.py http://127.0.0.1:8020
 
 DCR → 承認 → トークン発行 → MCP の initialize / tools/list / tools/call → リフレッシュ2回 → Cookie のみの再承認、までを自動で検証します（`ALL PASS` が出れば OK）。
 
+なお初回は npx が supergateway と Desktop Commander をダウンロードするため、起動直後は一時的に 502 や応答遅延が起きることがあります。少し待ってから再実行してください。
+
 ### 6. Gemini に登録する
 
 1. Gemini の 設定 → パーソナル インテリジェンス → アプリ連携 → カスタムアプリ →「＋ カスタムアプリを作成」
@@ -134,7 +142,7 @@ Gemini のチャットで **`@アプリ名` とメンションしてから**依�
 
 ## トラブルシューティング
 
-- **承認ページで正しいはずのコードが `access_denied` になる** — ブラウザの自動入力（パスワードマネージャ）が欄を上書きしている等で、入力値が化けることがあります（実測で発生）。その場合は**承認の自動解決**が使えます: `proxy/approve_latest.py` をサーバー上で実行すると、保留中の承認リクエストをサーバー側でそのまま承認し、遷移先 URL を表示します。その URL を、接続を開始したブラウザで開いてください（コードはホストの外に出ません）。AI エージェントが代行する場合は、[FOR_AI.md](FOR_AI.md) のルールにより**実行前に必ずユーザーの同意を取る**ことになっています。
+- **承認ページで正しいはずのコードが `access_denied` になる** — まず同梱の `proxy/server.py` が最新か確認してください（旧版には承認ページの入力欄が `<form>` の外にあり、ブラウザ送信でコードが送られないバグがありました。修正済みです）。それでも失敗する場合は**承認の自動解決**が使えます: `proxy/approve_latest.py` をサーバー上で実行すると、保留中の承認リクエストをサーバー側でそのまま承認し、遷移先 URL を表示します。その URL を、接続を開始したブラウザで開いてください（コードはホストの外に出ません）。AI エージェントが代行する場合は、[FOR_AI.md](FOR_AI.md) のルールにより**実行前に必ずユーザーの同意を取る**ことになっています。
 - **承認リダイレクトで `KeymasterException`（HMAC が一致しない）と出る** — 遷移先 URL は約1,200文字あり、コピーやチャット経由の中継で `state` が静かに化けることがあります（実測で発生）。URL を転記せず、`proxy/approve_redirect.py` で短い URL から 302 リダイレクトさせる渡し方が確実です（手順は [FOR_AI.md](FOR_AI.md) の「転記事故の防止」）。
 - **保存ダイアログで「サーバーへの接続中に問題が発生しました」になる** — トークン交換直後の /mcp 呼び出しが失敗しています。プロキシのログで /mcp のステータスを確認してください。Google のクライアントはリクエスト本文を chunked 形式で送るため、プロキシ側の chunked デコードが必須です（同梱の `proxy/server.py` は対応済み）。
 - **「再接続」が失敗する** — クライアント側が失効した登録 ID を使い回していることがあります。Gemini 側のカスタムアプリを一度削除して、作り直すのが確実です。
@@ -157,7 +165,7 @@ proxy/approve_redirect.py 遷移先 URL を短い URL からリダイレクト�
 FOR_AI.md                AI エージェント向け手順書
 FOR_HUMANS.md            人間向け手順書（全ワークフロー）
 ARCHITECTURE.md          設計詳細
-CONNECT_MUSE.md         Muse を自分の PC につなぐ手順（任意）
+CONNECT_MUSE.md          Muse を自分の PC につなぐ手順（任意）
 systemd/                 systemd ユーザーユニット ×2
 docs/images/             承認ページのスクリーンショット
 ```

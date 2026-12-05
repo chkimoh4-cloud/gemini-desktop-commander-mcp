@@ -95,7 +95,12 @@ def main():
         "scope": "mcp:read mcp:write"})
     st, _, body = req("GET", BASE + "/oauth/authorize?" + q)
     assert st == 200 and "owner_code" in body, f"authorize form {st}"
-    print("2. authorize form ok")
+    # The owner_code input must be INSIDE the <form> element, otherwise a
+    # browser submit never sends it (regression check for the form bug).
+    f0, f1 = body.find("<form"), body.find("</form>")
+    i0 = body.find('name="owner_code"')
+    assert f0 != -1 and f0 < i0 < f1, "owner_code input is outside the form"
+    print("2. authorize form ok (owner_code input inside form)")
     st, hdrs, body = req("POST", BASE + "/oauth/authorize", data={
         "client_id": cid, "redirect_uri": REDIRECT, "state": "xyz",
         "scope": "mcp:read mcp:write", "code_challenge": chal,

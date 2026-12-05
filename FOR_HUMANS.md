@@ -16,7 +16,7 @@
 
 そのあと §7 でツール権限を設定し、§8 で動作確認、§9〜§10 が保守と撤収です。
 
-前提: Linux マシン（systemd のユーザーセッションが使えること）、Node.js（npx）、Python 3、Google アカウント（Gemini）、Tailscale アカウント。
+前提: Linux マシン（systemd のユーザーセッションが使えること）、Node.js（npx）、Python 3.9+、Google アカウント（Gemini）、Tailscale アカウント。
 
 ## 1. Tailscale の導入
 
@@ -25,10 +25,10 @@ curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up   # 表示される URL をブラウザで開いてログイン
 ```
 
-ログインできたら、公開ホスト名を確認します:
+ログインできたら、公開ホスト名を確認します。通常の `tailscale status` は短縮名しか表示しないので、フルホスト名は次のコマンドで確認します:
 
 ```bash
-tailscale status
+tailscale status --self --json | grep DNSName
 ```
 
 ホスト名は `<マシン名>.<tailnet名>.ts.net` という形です。あとで何度も使うので控えておいてください。
@@ -49,7 +49,7 @@ systemctl --user enable --now desktop-commander-bridge.service
 
 ブリッジのユニットには `--host 127.0.0.1` が入っています。**この指定を外すと Desktop Commander が認証なしで直接公開されてしまいます。**絶対に外さないでください。
 
-補足: ユニットの `ExecStart` は `/usr/bin/npx` を指しています。nvm などで Node.js を入れている場合は `which npx` の結果に合わせて書き換えてください（書き換えたら `systemctl --user daemon-reload` を再実行）。また、SSH ログアウト後もサービスを動かし続けたい場合は `loginctl enable-linger $USER` を一度実行しておいてください。
+補足: ユニットの `ExecStart` は `/usr/bin/npx` を指しています。nvm / fnm / volta などで Node.js を入れている場合は `which npx` の結果に合わせて書き換えてください（書き換えたら `systemctl --user daemon-reload` を再実行）。それでもブリッジが起動しない場合は、内側で呼ばれる `npx` / `node` が systemd ユーザーセッションの `PATH` で見つかっていない可能性があります。ユニットに `Environment=PATH=<node の bin ディレクトリ>:/usr/local/bin:/usr/bin:/bin` を追記してください。また、SSH ログアウト後もサービスを動かし続けたい場合は `loginctl enable-linger $USER` を一度実行しておいてください。
 
 ## 3. 認証プロキシの起動
 
@@ -112,6 +112,8 @@ python3 proxy/flow_test.py http://127.0.0.1:8020
 ```
 
 `ALL PASS` と出ればサーバー側は完成です。
+
+なお初回は npx が supergateway と Desktop Commander をダウンロードするため、起動直後は一時的に 502 や応答遅延が起きることがあります。その場合は少し待ってから再実行してください。
 
 ## 6. Gemini に登録する
 

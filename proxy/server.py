@@ -11,8 +11,8 @@ Routes:
   /.well-known/oauth-authorization-server      -> RFC 8414 metadata (public)
   /oauth/register  (POST)                     -> Dynamic Client Registration (public)
   /oauth/authorize (GET/POST)                 -> owner-code approval (public, needs owner code)
-  /oauth/token     (POST)                     -> authorization_code / refresh_token /
-                                               client_credentials (public, needs client creds/code)
+  /oauth/token     (POST)                     -> authorization_code / refresh_token
+                                               (public, needs client creds/code)
   /healthz                                      -> liveness (localhost)
 
 Secrets live in ~/.config/mcp-auth-proxy/ (0700):
@@ -427,8 +427,8 @@ class Handler(BaseHTTPRequestHandler):
 <title>MCP 接続の承認</title></head><body style="font-family:sans-serif;max-width:560px;margin:40px auto">
 <h2>MCP 接続の承認</h2>
 <p>クライアント {who} が <code>/mcp</code> へのアクセスを求めています。</p>
-{auth_block}
 <form method="post" action="/oauth/authorize">
+{auth_block}
 <input type="hidden" name="client_id" value="{esc(client_id)}">
 <input type="hidden" name="redirect_uri" value="{esc(redirect_uri)}">
 <input type="hidden" name="state" value="{esc(state)}">
