@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 import urllib.request
@@ -165,17 +166,27 @@ def main():
         assert st == 200, f"refresh #{i} {st}: {body}"
     print("8. refresh with same token x2 ok (non-rotating)")
 
-    # 6) second authorize with ONLY the login cookie (one-click)
+    # 6) second authorize with ONLY the login cookie (one-click + CSRF check)
     st, _, body = req("GET", BASE + "/oauth/authorize?" + q,
                       headers={"Cookie": cookie.split(";")[0]})
     assert st == 200 and "ログイン済みです" in body, f"cookie form {st}"
-    st, hdrs, body = req("POST", BASE + "/oauth/authorize", data={
+    m = re.search(r'name="csrf_token"\s+value="([^"]+)"', body)
+    assert m, "csrf_token missing from authorize form"
+    csrf_tok = m.group(1)
+    # Without csrf_token, cookie-only POST must be rejected (CSRF protection).
+    st_bad, _, _ = req("POST", BASE + "/oauth/authorize", data={
         "client_id": cid, "redirect_uri": REDIRECT, "state": "xyz",
         "scope": "mcp:read mcp:write", "code_challenge": chal,
         "code_challenge_method": "S256"},
         headers={"Cookie": cookie.split(";")[0]})
+    assert st_bad == 403, f"expected 403 without csrf_token, got {st_bad}"
+    st, hdrs, body = req("POST", BASE + "/oauth/authorize", data={
+        "client_id": cid, "redirect_uri": REDIRECT, "state": "xyz",
+        "scope": "mcp:read mcp:write", "code_challenge": chal,
+        "code_challenge_method": "S256", "csrf_token": csrf_tok},
+        headers={"Cookie": cookie.split(";")[0]})
     assert st == 302, f"cookie authorize submit {st}: {body}"
-    print("9. cookie-only authorize ok (one-click approval works)")
+    print("9. cookie-only authorize ok (one-click + CSRF check works)")
 
     print("ALL PASS")
 

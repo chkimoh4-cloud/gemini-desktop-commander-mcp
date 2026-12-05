@@ -27,36 +27,42 @@ Desktop Commander / supergateway は `127.0.0.1` のみに bind し、ポート�
 
 ## クイックスタート
 
-前提: Linux、Node.js（npx）、Python 3.9+、Tailscale アカウント。詳細・トラブルシューティングは [FOR_HUMANS.md](FOR_HUMANS.md) / [FOR_AI.md](FOR_AI.md) を参照してください。
+前提: **Linux（実測済み）/ macOS・Windows（ベータ・実機未検証）**、Node.js **22.12+**（npx）、Python 3.9+、Tailscale アカウント。詳細・トラブルシューティングは [FOR_HUMANS.md](FOR_HUMANS.md) / [FOR_AI.md](FOR_AI.md) を参照してください。
 
 ```bash
 # 1. Tailscale 導入と公開ホスト名（<マシン名>.<tailnet名>.ts.net）確認
+#    (macOS/Windows は公式アプリから導入してログイン)
 curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up
-tailscale status --self --json | grep DNSName
+tailscale status --self --json | grep DNSName   # Windows PowerShell: Select-String DNSName
 
-# 2. 配置とブリッジ起動（--host 127.0.0.1 必須）
+# 2-3. リポジトリ取得とサービス起動（OS別）
 git clone https://github.com/kuraneko1/gemini-desktop-commander-mcp.git
 cd gemini-desktop-commander-mcp
+
+# [Linux (systemd)] ※ mcp-auth-proxy.service の MCP_PUBLIC_HOST を公開ホスト名に書き換えてから起動
 mkdir -p ~/services/mcp-auth-proxy ~/.config/systemd/user
 cp proxy/server.py ~/services/mcp-auth-proxy/
 cp systemd/*.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now desktop-commander-bridge.service
+systemctl --user enable --now desktop-commander-bridge.service mcp-auth-proxy.service
 
-# 3. ~/.config/systemd/user/mcp-auth-proxy.service の MCP_PUBLIC_HOST を公開ホスト名に書き換えて起動
-systemctl --user daemon-reload
-systemctl --user enable --now mcp-auth-proxy.service
-cat ~/.config/mcp-auth-proxy/owner_code                    # 現在値の確認
-printf 'my-password' > ~/.config/mcp-auth-proxy/owner_code  # 変更（再起動不要）
+# [macOS (launchd / ベータ)]
+./launchd/install.sh <マシン名>.<tailnet名>.ts.net
 
-# 4. Tailscale Funnel で公開・確認（443 推奨）
+# [Windows (PowerShell / Task Scheduler / ベータ)]
+powershell -ExecutionPolicy Bypass -File .\windows\install-tasks.ps1 -PublicHost <マシン名>.<tailnet名>.ts.net
+
+# owner_code の確認（自動生成のランダム文字列のまま推奨）
+cat ~/.config/mcp-auth-proxy/owner_code
+
+# 4. Tailscale Funnel で公開・確認（443 推奨。macOS/Windows は sudo 不要）
 sudo tailscale funnel --bg 8020
 curl https://<マシン名>.<tailnet名>.ts.net/.well-known/oauth-protected-resource
 curl https://<マシン名>.<tailnet名>.ts.net/healthz
 
 # 5. 全フロー疎通テスト（ALL PASS を確認）
-python3 proxy/flow_test.py http://127.0.0.1:8020
+python3 proxy/flow_test.py http://127.0.0.1:8020   # Windows: python proxy\flow_test.py http://127.0.0.1:8020
 ```
 
 - **既存サービスと相乗りする場合**: 前面プロキシで `/.well-known/`・`/oauth/`・`/mcp` だけを `127.0.0.1:8020` へ転送（nginx 設定例と条件は [FOR_HUMANS.md](FOR_HUMANS.md) ステップ4）。
@@ -67,6 +73,7 @@ python3 proxy/flow_test.py http://127.0.0.1:8020
 - [FOR_HUMANS.md](FOR_HUMANS.md) — 人間向け全手順（nvm/PATH・相乗り nginx 設定・Gemini 登録・保守・撤収）
 - [FOR_AI.md](FOR_AI.md) — AI エージェント向け手順・承認代行・トラブル切り分け
 - [ARCHITECTURE.md](ARCHITECTURE.md) — OAuth フロー・トークン設計・永続化・セキュリティモデル
+- [SECURITY.md](SECURITY.md) — 保護範囲・実装済み防御・トレードオフ・緊急失効手順
 - [CONNECT_MUSE.md](CONNECT_MUSE.md) — Muse を Tailscale + SSH で接続する任意手順
 
 ## クレジット・ライセンス

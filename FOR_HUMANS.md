@@ -16,30 +16,61 @@
 
 そのあと §7 でツール権限を設定し、§8 で動作確認、§9〜§10 が保守と撤収です。
 
-前提: Linux マシン（systemd のユーザーセッションが使えること）、Node.js（npx）、Python 3.9+、Google アカウント（Gemini）、Tailscale アカウント。
+前提: Linux（systemd ユーザーセッション、実測済み）/ macOS・Windows（ベータ・実機未検証）、Node.js **22.12+**（npx）、Python 3.9+、Google アカウント（Gemini）、Tailscale アカウント。
 
 ## 1. Tailscale の導入
 
-```bash
-curl -fsSL https://tailscale.com/install.sh | sh
-sudo tailscale up   # 表示される URL をブラウザで開いてログイン
-```
+- **Linux**:
+  ```bash
+  curl -fsSL https://tailscale.com/install.sh | sh
+  sudo tailscale up   # 表示される URL をブラウザで開いてログイン
+  ```
+- **macOS / Windows**: [Tailscale 公式サイト](https://tailscale.com/download) からアプリをインストールしてログインします（macOS App Store 版は `PATH` に `tailscale` が置かれないため、CLI は `/Applications/Tailscale.app/Contents/MacOS/Tailscale` を使います）。
 
 ログインできたら、公開ホスト名を確認します。通常の `tailscale status` は短縮名しか表示しないので、フルホスト名は次のコマンドで確認します:
 
 ```bash
+# Linux / macOS
 tailscale status --self --json | grep DNSName
+
+# Windows (PowerShell)
+tailscale status --self --json | Select-String DNSName
 ```
 
 ホスト名は `<マシン名>.<tailnet名>.ts.net` という形です。あとで何度も使うので控えておいてください。
 
-## 2. Desktop Commander（ブリッジ）の起動
+## 2. Desktop Commander（ブリッジ）と認証プロキシの起動
 
-このリポジトリのファイルを配置します:
+まずリポジトリを取得します:
 
 ```bash
 git clone https://github.com/kuraneko1/gemini-desktop-commander-mcp.git
 cd gemini-desktop-commander-mcp
+```
+
+### macOS の場合（launchd）
+
+同梱のスクリプト1本で `~/services/mcp-auth-proxy/` への配置と `~/Library/LaunchAgents/` への常駐登録・起動まで行います（手順3の `MCP_PUBLIC_HOST` 設定も含むので、実行後はそのまま手順3の `owner_code` 確認へ進んでください）:
+
+```bash
+./launchd/install.sh <マシン名>.<tailnet名>.ts.net
+curl -s http://127.0.0.1:8020/healthz   # "ok" と返れば起動しています
+```
+
+### Windows の場合（PowerShell / タスクスケジューラ・ベータ）
+
+PowerShell で同梱のスクリプトを実行すると、`%USERPROFILE%\services\mcp-auth-proxy\` への配置と、ログオン時自動起動タスク（`DesktopCommanderBridge` / `McpAuthProxy`）の登録・起動まで行います（実行後は手順3の `owner_code` 確認へ進んでください。Windows 既定の ExecutionPolicy が `Restricted` のため `-ExecutionPolicy Bypass` 付きで実行します）:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\windows\install-tasks.ps1 -PublicHost <マシン名>.<tailnet名>.ts.net
+Invoke-RestMethod http://127.0.0.1:8020/healthz   # "ok" と返れば起動しています
+```
+
+### Linux の場合（systemd）
+
+リポジトリのファイルを配置してブリッジを起動します:
+
+```bash
 mkdir -p ~/services/mcp-auth-proxy ~/.config/systemd/user
 cp proxy/server.py ~/services/mcp-auth-proxy/
 cp systemd/*.service ~/.config/systemd/user/
@@ -71,7 +102,7 @@ curl -s http://127.0.0.1:8020/healthz   # "ok" と返れば起動しています
 
 | ファイル | 役割 |
 |---|---|
-| `owner_code` | 承認ページで入力するパスワード。**中身を自分の覚えられるパスワードに書き換えてください**（再起動不要、その場で反映されます） |
+| `owner_code` | 承認ページで入力するパスワード。**自動生成のランダム文字列のまま使うのが推奨**（任意コマンド実行ツールのため、書き換える場合も推測されない十分長い文字列にしてください。再起動不要、その場で反映） |
 | `master_bearer` | スクリプトや curl から直接 `/mcp` を叩くための長期トークン |
 | `cookie_secret` | 承認ログイン Cookie の署名鍵（触らない） |
 | `store.json` | クライアント登録とトークンの永続化（触らない） |
@@ -175,10 +206,21 @@ Gemini で新しいチャットを開き、入力欄で `@` を打って自分�
 - トークンの有効期限は30日で、クライアント側が自動更新するので、普段は意識する必要がありません
 - PC やサービスを再起動しても Gemini の登録は消えません（`store.json` に永続化されています）
 - `owner_code` を変えたくなったら `~/.config/mcp-auth-proxy/owner_code` の中身を書き換えるだけです（再起動不要）
-- ログは `journalctl --user -u mcp-auth-proxy.service -f` で見られます
+- ログの確認:
+  - Linux: `journalctl --user -u mcp-auth-proxy.service -f`
+  - macOS: `tail -f ~/Library/Logs/mcp-auth-proxy.log`
+  - Windows (PowerShell): `Get-Content "$HOME\.config\mcp-auth-proxy\proxy.log" -Wait`
+- **トークンや Cookie の漏洩が疑われる場合の緊急失効**（`owner_code` の書き換えだけでは発行済みのアクセストークン・リフレッシュトークン・ログイン Cookie・`master_bearer` は失効しません）:
+  1. 認証プロキシを停止する（例 Linux: `systemctl --user stop mcp-auth-proxy.service`）
+  2. `~/.config/mcp-auth-proxy/` 内の `store.json`・`owner_code`・`master_bearer`・`cookie_secret` を削除する
+  3. 認証プロキシを再起動する（秘密ファイルが新しいランダム値で自動再生成されます）
+  4. Gemini 側のカスタムアプリを作り直す
 
 ## 10. やめるとき
 
 1. Gemini のアプリ連携からカスタムアプリを削除
-2. `sudo tailscale funnel reset` で公開を停止
-3. `systemctl --user disable --now mcp-auth-proxy.service desktop-commander-bridge.service` でサービスを停止
+2. `sudo tailscale funnel reset`（macOS / Windows は `tailscale funnel reset`）で公開を停止
+3. 常駐サービスを停止・削除:
+   - Linux: `systemctl --user disable --now mcp-auth-proxy.service desktop-commander-bridge.service`
+   - macOS: `./launchd/uninstall.sh`
+   - Windows (PowerShell): `.\windows\uninstall-tasks.ps1`

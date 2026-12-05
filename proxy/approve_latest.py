@@ -23,13 +23,31 @@ import urllib.request
 CONF = os.path.expanduser(os.environ.get("MCP_PROXY_CONF",
                                          "~/.config/mcp-auth-proxy"))
 UNIT = os.environ.get("MCP_PROXY_UNIT", "mcp-auth-proxy")
+LOG_FILE = os.environ.get("MCP_PROXY_LOG", "")
 BASE = f"http://127.0.0.1:{os.environ.get('MCP_PROXY_PORT', '8020')}"
 
-out = subprocess.run(
-    ["journalctl", "--user", "-u", UNIT, "--no-pager", "-n", "400"],
-    capture_output=True, text=True).stdout
+if LOG_FILE:
+    with open(os.path.expanduser(LOG_FILE), "r", encoding="utf-8", errors="replace") as f:
+        out = "".join(f.readlines()[-400:])
+else:
+    out = subprocess.run(
+        ["journalctl", "--user", "-u", UNIT, "--no-pager", "-n", "400"],
+        capture_output=True, text=True).stdout
+def _is_google_redirect(query_str):
+    params = dict(urllib.parse.parse_qsl(query_str))
+    ru = params.get("redirect_uri", "")
+    try:
+        u = urllib.parse.urlsplit(ru)
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    return u.scheme == "https" and (
+        host == "googleusercontent.com" or host.endswith(".googleusercontent.com")
+    )
+
+
 matches = re.findall(r"GET /oauth/authorize\?(\S+) HTTP", out)
-matches = [m for m in matches if "googleusercontent" in m]
+matches = [m for m in matches if _is_google_redirect(m)]
 if not matches:
     raise SystemExit("no Gemini authorize GET found in journal")
 params = dict(urllib.parse.parse_qsl(matches[-1]))

@@ -12,7 +12,13 @@
 
 ## 導入手順
 
-前提: Linux、Node.js（npx が使えること）、Python 3.9+、systemd ユーザーセッション、Tailscale（公開は Funnel を使う。未導入なら公式インストーラで導入し、`tailscale up` でログインまで済ませる）。
+前提: Linux（systemd ユーザーセッション、実測済み）/ macOS（launchd、ベータ）/ Windows（PowerShell + Task Scheduler、ベータ）、Node.js **22.12+**（npx が使えること）、Python 3.9+、Tailscale（公開は Funnel を使う。未導入なら公式インストーラ/公式アプリで導入しログインまで済ませる）。
+
+まず対象マシンの OS を確認し、OS に合わせてステップ1〜3を実行する:
+
+- **macOS の場合**: リポジトリ取得後、`./launchd/install.sh <公開ホスト名>` を実行するだけで配置・`MCP_PUBLIC_HOST` 設定・LaunchAgent 登録・起動まで完了する。`curl -s http://127.0.0.1:8020/healthz` で `ok` を確認し、ステップ4へ進む（ログは `~/Library/Logs/mcp-auth-proxy.log`）。
+- **Windows の場合**: PowerShell で `powershell -ExecutionPolicy Bypass -File .\windows\install-tasks.ps1 -PublicHost <公開ホスト名>` を実行するだけで配置・`public_host` 保存・Scheduled Task 登録・起動まで完了する。`Invoke-RestMethod http://127.0.0.1:8020/healthz` で `ok` を確認し、ステップ4へ進む（ログは `$HOME\.config\mcp-auth-proxy\proxy.log`）。
+- **Linux の場合**: 以下のステップ1〜3を実行する。
 
 1. 配置（リポジトリ未取得なら先に `git clone https://github.com/kuraneko1/gemini-desktop-commander-mcp.git` を実行し、そのディレクトリに入ってから）:
    ```bash
@@ -57,7 +63,7 @@
 承認ページでユーザーのコード入力が弾かれる（`access_denied`）場合などに使える予備手段。**勝手に実行してはいけない。** 手順:
 
 1. ユーザーに状況を伝え、**「承認をサーバー側で自動解決してもいいですか」と必ず確認する**。同意が得られなければ使わない（ユーザーが自分で入力するのを待つ）。
-2. 同意が得られたら、対象ホスト上で `proxy/approve_latest.py` を実行する。これはジャーナルから保留中の Gemini の authorize リクエストを取り出し、`owner_code` をホスト内だけで使って承認を送信し、遷移先 URL（ワンタイム・10分有効・PKCE で Gemini に紐付いた認可コードを含む）を表示するスクリプト。`owner_code` 自体はホストの外に出ない。
+2. 同意が得られたら、対象ホスト上で `proxy/approve_latest.py` を実行する（macOS / Windows など systemd 外の環境では `MCP_PROXY_LOG` にプロキシのログファイルパスを指定して実行する）。これはジャーナルまたはログから保留中の Gemini の authorize リクエストを取り出し、`owner_code` をホスト内だけで使って承認を送信し、遷移先 URL（ワンタイム・10分有効・PKCE で Gemini に紐付いた認可コードを含む）を表示するスクリプト。`owner_code` 自体はホストの外に出ない。
 3. 表示された URL を、接続フローを開始したユーザーのブラウザで開く（開く操作はユーザーに任せても、ブラウザ操作の許可がある範囲で代行してもよい）。**ただし URL の渡し方には下記の「転記事故の防止」を必ず守ること。また、Google 側のセッションは短命で、「接続」を押してから十数分空くと `Session token is expired` で失敗する（実測）。承認の発行とリダイレクトは間を空けずに続けて行うこと。失敗したら新しいフローで承認ページまで進み直し、新しい承認を発行する。**
 4. Gemini の連携ページで「接続済み」になったことと、チャットで `@アプリ名` メンション付きの実呼び出しが成功することを確認して完了とする。
 
@@ -67,17 +73,17 @@
 
 遷移先 URL は約1,200文字の高エントロピー文字列で、`state` だけでも約1,000文字ある。これをチャットやエージェントのテキストとして中継すると、**途中で静かに化けて** Google 側で弾かれる（`KeymasterException: Ciphertext HMAC does not verify`。実測で発生）。URL を自分の文章として再入力・転記してはいけない。代わりに短縮 URL リダイレクトで渡す:
 
-1. 遷移先 URL をホスト上のファイルに保存する（テキストとしてホスト外に出さない）:
+1. 遷移先 URL をホスト上の 0600 ファイルに保存する（テキストとしてホスト外に出さず、`/tmp` ではなく `~/.config/mcp-auth-proxy/` 配下へ保存。`umask 077` は Linux/macOS 向け）:
    ```bash
-   python3 proxy/approve_latest.py | grep '^LOCATION:' | sed 's/^LOCATION: //' > /tmp/loc.txt
+   (umask 077 && python3 proxy/approve_latest.py | grep '^LOCATION:' | sed 's/^LOCATION: //' > ~/.config/mcp-auth-proxy/loc.txt)
    ```
 2. 保存した URL の `state` が、承認ページの URL のものと一致することを**ホスト上で**照合する（先頭と末尾の断片を grep で確認する程度でよい。全文を表示しない）。
-3. `proxy/approve_redirect.py /tmp/loc.txt 18799` を起動し、表示される短いパス（`/go-xxxxxxxx`）を確認する。空きポート（例: Funnel の 10000）をこのポートへ一時的に向ける:
+3. `proxy/approve_redirect.py ~/.config/mcp-auth-proxy/loc.txt 18799` を起動し、表示されるワンショット URL（192bit トークン、初回リダイレクトまたは180秒で自動終了）を確認する。空きポート（例: Funnel の 10000）をこのポートへ一時的に向ける:
    ```bash
    sudo tailscale funnel --bg --https=10000 http://127.0.0.1:18799
    ```
-4. ブラウザで `https://<公開ホスト>:10000/go-xxxxxxxx` を開く。302 で正確な遷移先 URL に飛ぶ。
-5. 終わったら後片付け: リダイレクトサーバーを止める、Funnel の一時ルートを消す（`sudo tailscale funnel --https=10000 off`）、ファイルを破棄する（`shred -u /tmp/loc.txt`）。
+4. ブラウザで `https://<公開ホスト>:10000/go-<トークン>` を開く。302 で正確な遷移先 URL に飛び、スクリプトは自動終了する。
+5. 終わったら後片付け: Funnel の一時ルートを消す（`sudo tailscale funnel --https=10000 off`）、ファイルを破棄する（`rm -f ~/.config/mcp-auth-proxy/loc.txt`）。
 
 ## ツール権限のバイパス（ユーザー確認が必須）
 

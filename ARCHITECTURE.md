@@ -57,5 +57,8 @@ Gemini に限らず RFC 9728 準拠のクライアントは、MCP サーバー�
 ## セキュリティモデル
 
 - 信頼境界はプロキシの手前まで。Desktop Commander は任意コマンド実行を含むフル操作ツールなので、上流2層は localhost から出さない
-- 門番は `owner_code` の知識のみ（個人運用前提）。公開ホストを知る第三者でも、DCR はできても承認を通過できない
-- `redirect_uri` の完全一致検証、PKCE S256、認可コードの単回使用で、コード横取りへの標準的な防御は揃えている
+- 門番は `owner_code` の知識のみ（個人運用前提）。公開ホストを知る第三者でも、DCR はできても承認を通過できない。総当たり対策として `POST /oauth/authorize` 失敗時に回数制限（既定5分間に5回失敗で 429、`MCP_AUTH_FAIL_WINDOW` / `MCP_AUTH_FAIL_MAX`、単調クロック `time.monotonic()` 使用）を設けている（ログイン済み `mcp_owner` Cookie があるオーナー操作は先に判定するため外部からの失敗連打で締め出されない）
+- `POST /oauth/register`（DCR）には時間窓レートリミット（既定1時間に30件、`MCP_DCR_WINDOW` / `MCP_DCR_MAX_PER_WINDOW`）と保存クライアント数上限（既定200件、`MCP_DCR_MAX_CLIENTS`。上限到達時はトークン未使用の古いクライアントから整理）を設けて `store.json` 肥大化を防ぐ
+- ワンクリック承認（ログイン Cookie のみでの `POST /oauth/authorize`）では、`GET /oauth/authorize` が発行する Cookie バインド済み署名付き短命 CSRF トークン（`mcp_owner` Cookie の SHA-256・`client_id`・`redirect_uri` に紐付け、15分有効）を必須とし、あわせて `frame-ancestors 'none'` / `X-Frame-Options: DENY` と承認画面上の `redirect_uri` 明示表示を行う
+- 秘密ファイル（`owner_code` / `master_bearer` / `cookie_secret` / `store.json`）は `os.open(..., 0o600)` + `fsync` で作成し、`store.json` は変更時のみ一時ファイル + `os.replace` で原子的に更新する（未認証 `/mcp` リクエストでのディスク書き込みを抑止）
+- `redirect_uri` の完全一致・フラグメント/userinfo 拒否、PKCE S256 限定（`plain` 不許可）、認可コードの単回使用、CL/TE 同時指定・負チャンクサイズ拒否、上流への `Cookie` 非転送で標準的な防御を揃えている
