@@ -185,7 +185,7 @@ def main():
         "state": "xyz", "code_challenge": chal, "code_challenge_method": "S256",
         "scope": "mcp:read mcp:write"})
     st, _, body = req("GET", BASE + "/oauth/authorize?" + qt, headers=cookie_hdr)
-    assert st == 200 and "ログイン済みです" in body, f"cookie form {st}"
+    assert st == 200 and "로그인되어 있습니다" in body, f"cookie form {st}"
     m = re.search(r'name="csrf_token"\s+value="([^"]+)"', body)
     assert m, "csrf_token missing from authorize form"
     csrf_tok = m.group(1)
@@ -205,9 +205,9 @@ def main():
     #    (Dynamic registration is open to anyone, so an attacker-registered
     #    client must never be approvable without typing owner_code.)
     st, _, body = req("GET", BASE + "/oauth/authorize?" + q, headers=cookie_hdr)
-    assert st == 200 and "ログイン済みです" not in body and 'name="owner_code"' in body, \
+    assert st == 200 and "로그인되어 있습니다" not in body and 'name="owner_code"' in body, \
         "untrusted redirect offered one-click approval"
-    assert "信頼リスト" in body, "untrusted redirect warning missing"
+    assert "신뢰 목록" in body, "untrusted redirect warning missing"
     m = re.search(r'name="csrf_token"\s+value="([^"]+)"', body)
     ut_form = {"client_id": cid, "redirect_uri": REDIRECT, "state": "xyz",
                "scope": "mcp:read mcp:write", "code_challenge": chal,

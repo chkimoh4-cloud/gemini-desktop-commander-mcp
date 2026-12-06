@@ -634,30 +634,30 @@ class Handler(BaseHTTPRequestHandler):
                 })
         esc = lambda v: _htmlmod.escape(v or "", quote=True)
         cli_name = (cli.get("name") or "").strip()
-        who = f"{esc(cli_name)}（<code>{esc(client_id)}</code>）" if cli_name \
+        who = f"{esc(cli_name)} (<code>{esc(client_id)}</code>)" if cli_name \
             else f"<code>{esc(client_id)}</code>"
         cookie_val = _get_valid_owner_cookie(self)
         trusted = _redirect_trusted(redirect_uri)
         rhost = _redirect_host(redirect_uri)
         if cookie_val and trusted:
-            auth_block = "<p>ログイン済みです。ボタンを押すだけで承認できます。</p>"
+            auth_block = "<p>로그인되어 있습니다. 버튼을 누르기만 하면 승인할 수 있습니다.</p>"
         else:
-            auth_block = """<p>承認するにはこのマシンの <code>owner_code</code> を入力してください。</p>
+            auth_block = """<p>승인하려면 이 PC의 <code>owner_code</code>를 입력하세요.</p>
 <p><input type="password" name="owner_code" placeholder="owner code" style="width:100%;padding:8px"></p>"""
         if trusted:
             warn = ""
         else:
             warn = (f'<p style="border:2px solid #c00;padding:8px;color:#900">'
-                    f'⚠ リダイレクト先 <b>{esc(rhost)}</b> は信頼リスト'
-                    f'（MCP_TRUSTED_REDIRECT_HOSTS）にありません。'
-                    f'心当たりがなければ承認しないでください。承認すると、'
-                    f'このマシンの操作権限がそのサイトに渡ります。</p>')
+                    f'⚠ 리디렉션 대상 <b>{esc(rhost)}</b>이(가) 신뢰 목록'
+                    f'(MCP_TRUSTED_REDIRECT_HOSTS)에 없습니다. '
+                    f'본인이 요청한 것이 아니라면 승인하지 마세요. 승인하면 '
+                    f'이 PC의 제어 권한이 해당 사이트로 넘어갑니다.</p>')
         csrf = _csrf_token(cookie_val, client_id, redirect_uri)
-        page = f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
-<title>MCP 接続の承認</title></head><body style="font-family:sans-serif;max-width:560px;margin:40px auto">
-<h2>MCP 接続の承認</h2>
-<p>クライアント {who}（名前は自己申告で未検証）が <code>/mcp</code> へのアクセスを求めています。</p>
-<p style="word-break:break-all">リダイレクト先: <b>{esc(rhost)}</b><br><span style="font-size:0.85em;color:#555"><code>{esc(redirect_uri)}</code></span></p>
+        page = f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<title>MCP 연결 승인</title></head><body style="font-family:sans-serif;max-width:560px;margin:40px auto">
+<h2>MCP 연결 승인</h2>
+<p>클라이언트 {who}(이름은 자체 신고값으로 미검증)가 <code>/mcp</code> 접근을 요청하고 있습니다.</p>
+<p style="word-break:break-all">리디렉션 대상: <b>{esc(rhost)}</b><br><span style="font-size:0.85em;color:#555"><code>{esc(redirect_uri)}</code></span></p>
 {warn}
 <form method="post" action="/oauth/authorize">
 {auth_block}
@@ -669,10 +669,13 @@ class Handler(BaseHTTPRequestHandler):
 <input type="hidden" name="code_challenge" value="{esc(challenge)}">
 <input type="hidden" name="code_challenge_method" value="{esc(method)}">
 <input type="hidden" name="resource" value="{esc(resource)}">
-<p><button type="submit" style="padding:8px 24px">承認する</button></p>
+<p><button type="submit" style="padding:8px 24px">승인하기</button></p>
 </form></body></html>""".encode("utf-8")
         ru_parts = urllib.parse.urlsplit(redirect_uri)
-        form_action = f"'self' {ru_parts.scheme}://{ru_parts.netloc}" if ru_parts.scheme and ru_parts.netloc else "'self'"
+        ru_origin = f"{ru_parts.scheme}://{ru_parts.netloc}" if ru_parts.scheme and ru_parts.netloc else ""
+        # Allow https: in form-action so Chromium does not block multi-hop
+        # OAuth redirects (e.g. oauth-redirect.googleusercontent.com -> gemini.google.com).
+        form_action = f"'self' https: {ru_origin}".strip()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(page)))
